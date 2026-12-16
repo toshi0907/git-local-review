@@ -193,8 +193,9 @@ function compileExcludeGlob(pattern) {
           body = body.slice(1);
         }
         body = body.replace(/[\\\]^]/g, '\\$&');
-        // A negated class must not match the path separator either.
-        src += `[${neg ? '^/' : ''}${body}]`;
+        // A negated class must not match the path separator either; reject it
+        // with a lookahead so the class's own set (e.g. a leading "-") is untouched.
+        src += neg ? `(?!/)[^${body}]` : `[${body}]`;
         i = close;
       }
     } else {
