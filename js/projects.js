@@ -289,10 +289,17 @@ function cloneJson(value) {
 
 /**
  * Merges `fromId`'s reviews/line comments/memos/auto-comment log into `toId`'s, then removes `fromId`'s. Existing `toId` review statuses win.
- * Stops at the first failed save (earlier saves stay; the caller rolls back).
+ * With `stopOnFailure` it stops at the first failed save (earlier saves stay;
+ * the caller rolls back); otherwise it merges whatever it can save.
  * @returns {boolean} whether every save succeeded
  */
-function mergeStateIntoOwner(fromId, toId) {
+function mergeStateIntoOwner(fromId, toId, stopOnFailure = false) {
+  let ok = true;
+  /** Records a save's result; false means stop here. */
+  const saved = result => {
+    ok = result && ok;
+    return result || !stopOnFailure;
+  };
   const reviews = loadAllReviews();
   if (reviews[fromId]) {
     const target = ensureChild(reviews, toId);
@@ -303,7 +310,7 @@ function mergeStateIntoOwner(fromId, toId) {
       }
     }
     delete reviews[fromId];
-    if (!saveAllReviews(reviews)) return false;
+    if (!saved(saveAllReviews(reviews))) return false;
   }
 
   const comments = loadAllLineComments();
@@ -324,7 +331,7 @@ function mergeStateIntoOwner(fromId, toId) {
       }
     }
     delete comments[fromId];
-    if (!saveAllLineComments(comments)) return false;
+    if (!saved(saveAllLineComments(comments))) return false;
   }
 
   const memos = loadAllMemos();
@@ -333,7 +340,7 @@ function mergeStateIntoOwner(fromId, toId) {
     const ids = new Set(list.map(m => m.id));
     for (const m of memos[fromId]) if (!ids.has(m.id)) list.push(m);
     delete memos[fromId];
-    if (!saveAllMemos(memos)) return false;
+    if (!saved(saveAllMemos(memos))) return false;
   }
 
   const applied = loadAllAutoCommentApplied();
@@ -348,9 +355,9 @@ function mergeStateIntoOwner(fromId, toId) {
       }
     }
     delete applied[fromId];
-    if (!saveAllAutoCommentApplied(applied)) return false;
+    if (!saved(saveAllAutoCommentApplied(applied))) return false;
   }
-  return true;
+  return ok;
 }
 
 /**
@@ -618,7 +625,7 @@ function attachProjectToCollectionNow(projectId, collectionId) {
   const projects = loadProjects();
   const proj = projects.find(p => p.id === projectId);
   proj.collectionId = collectionId;
-  if (!mergeStateIntoOwner(projectId, collectionId) || !saveProjects(projects)) {
+  if (!mergeStateIntoOwner(projectId, collectionId, true) || !saveProjects(projects)) {
     restore();
     return false;
   }
