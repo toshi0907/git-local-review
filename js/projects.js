@@ -370,9 +370,11 @@ function copyStateToOwner(fromId, toId) {
 function copyCollectionSettingsToProject(collectionId, projectId) {
   const excludeRules = loadProjectExcludeFileRules(collectionId);
   if (excludeRules.length > 0) {
+    // Before the project's own rules, keeping the collection → project
+    // evaluation order (a project `!x` rule must still override them).
     saveProjectExcludeFileRules(projectId, [
-      ...loadProjectExcludeFileRules(projectId),
       ...excludeRules.map(r => ({ ...r, id: generateExcludeFileRuleId() })),
+      ...loadProjectExcludeFileRules(projectId),
     ]);
   }
 
@@ -471,6 +473,9 @@ function defaultCollectionName(fileName) {
 
 /** Re-render everything that depends on which collection (if any) the active project is in. */
 function refreshAfterCollectionChange() {
+  // The active project's exclude rules may have changed with its collection;
+  // a file no longer excluded gets the auto comments it missed.
+  if (app.currentProjectId && app.parsedDiff) applyAutoLineComments();
   scheduleSettingsAutoSave();
   refreshMemoUI();
   renderKeywordCategoryList();

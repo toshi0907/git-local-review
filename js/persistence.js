@@ -221,7 +221,10 @@ function mergeImportedData(data) {
   renderCollectionAutoRuleList();
   mergeImportedExcludeFileRules(data.excludeFileRules, data.projectExcludeFileRules);
   renderExcludeFileRuleList();
-  if (importedProjects.length === 0) return 0;
+  if (importedProjects.length === 0) {
+    if (app.currentProjectId && app.parsedDiff) applyAutoLineComments(); // see the end of this function
+    return 0;
+  }
 
   const byId = new Map(loadProjects().map(p => [p.id, p]));
   for (const p of importedProjects) {
@@ -272,6 +275,11 @@ function mergeImportedData(data) {
 
   // Last, so it also cleans up / folds in the state written just above.
   reconcileCollections();
+
+  // Imported exclude rules / collection membership may un-exclude files of
+  // the shown diff; give them the auto comments they missed (callers
+  // re-render the diff and memo UI).
+  if (app.currentProjectId && app.parsedDiff) applyAutoLineComments();
 
   return importedProjects.length;
 }

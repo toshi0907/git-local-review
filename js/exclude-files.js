@@ -58,12 +58,15 @@ function loadGlobalExcludeFileRules() {
   }
 }
 
+/** @returns {boolean} whether the save succeeded */
 function saveGlobalExcludeFileRules(rules) {
   try {
     localStorage.setItem(SK_EXCLUDE_FILE_RULES, JSON.stringify(rules));
+    return true;
   } catch (e) {
     console.error('Failed to save exclude file rules to localStorage:', e);
     alert('除外ファイルのルールの保存に失敗しました。ストレージの容量が不足している可能性があります。');
+    return false;
   }
 }
 
@@ -87,12 +90,15 @@ function loadAllProjectExcludeFileRules() {
   }
 }
 
+/** @returns {boolean} whether the save succeeded */
 function saveAllProjectExcludeFileRules(byOwnerId) {
   try {
     localStorage.setItem(SK_PROJECT_EXCLUDE_FILE_RULES, JSON.stringify(byOwnerId));
+    return true;
   } catch (e) {
     console.error('Failed to save project exclude file rules to localStorage:', e);
     alert('除外ファイルのルールの保存に失敗しました。ストレージの容量が不足している可能性があります。');
+    return false;
   }
 }
 
@@ -101,12 +107,13 @@ function loadProjectExcludeFileRules(ownerId) {
   return loadAllProjectExcludeFileRules()[ownerId] || [];
 }
 
+/** @returns {boolean} whether the save succeeded */
 function saveProjectExcludeFileRules(ownerId, rules) {
-  if (!ownerId) return;
+  if (!ownerId) return false;
   const all = loadAllProjectExcludeFileRules();
   if (rules.length > 0) all[ownerId] = rules;
   else delete all[ownerId];
-  saveAllProjectExcludeFileRules(all);
+  return saveAllProjectExcludeFileRules(all);
 }
 
 /** Drops a deleted project's (or collection's) own exclude rules; global rules are untouched. */
@@ -186,7 +193,8 @@ function compileExcludeGlob(pattern) {
           body = body.slice(1);
         }
         body = body.replace(/[\\\]^]/g, '\\$&');
-        src += `[${neg ? '^' : ''}${body}]`;
+        // A negated class must not match the path separator either.
+        src += `[${neg ? '^/' : ''}${body}]`;
         i = close;
       }
     } else {
@@ -305,9 +313,10 @@ function loadExcludeFileRulesOfScope(scope) {
   return scope === 'global' ? loadGlobalExcludeFileRules() : loadProjectExcludeFileRules(scopeOwnerId(scope));
 }
 
+/** @returns {boolean} whether the save succeeded */
 function saveExcludeFileRulesOfScope(scope, rules) {
-  if (scope === 'global') saveGlobalExcludeFileRules(rules);
-  else saveProjectExcludeFileRules(scopeOwnerId(scope), rules);
+  if (scope === 'global') return saveGlobalExcludeFileRules(rules);
+  return saveProjectExcludeFileRules(scopeOwnerId(scope), rules);
 }
 
 /** Updates a single rule's fields in place without rebuilding the row list, so the input being edited keeps focus. */
@@ -335,8 +344,10 @@ function moveExcludeFileRuleScope(id, fromScope, newScope) {
   const idx = fromRules.findIndex(r => r.id === id);
   if (idx === -1) return;
   const [rule] = fromRules.splice(idx, 1);
-  saveExcludeFileRulesOfScope(fromScope, fromRules);
-  saveExcludeFileRulesOfScope(newScope, [...loadExcludeFileRulesOfScope(newScope), { ...rule, id: generateExcludeFileRuleId() }]);
+  // Destination first: if it fails to save, the rule stays where it was.
+  if (saveExcludeFileRulesOfScope(newScope, [...loadExcludeFileRulesOfScope(newScope), { ...rule, id: generateExcludeFileRuleId() }])) {
+    saveExcludeFileRulesOfScope(fromScope, fromRules);
+  }
   scheduleSettingsAutoSave();
   renderExcludeFileRuleList();
   refreshAfterExcludeRulesChange();
