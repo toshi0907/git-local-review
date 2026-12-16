@@ -133,6 +133,7 @@ function deleteProjects(projectIds) {
 function removeProjectData(projectId) {
   // Leave its collection without copying the shared state (it's about to be
   // deleted anyway); the shared state stays with the remaining members.
+  const collectionId = getProjectCollectionId(projectId);
   detachProjectFromCollection(projectId, false);
   const allReviews = loadAllReviews();
   delete allReviews[projectId];
@@ -148,6 +149,10 @@ function removeProjectData(projectId) {
   invalidateProjectProgressCache(projectId);
 
   saveProjects(loadProjects().filter(p => p.id !== projectId));
+  // If leaving the collection failed above, the collection may only now have lost its last member.
+  if (collectionId && loadCollections().some(c => c.id === collectionId) && getCollectionMemberIds(collectionId).length === 0) {
+    deleteCollectionData(collectionId);
+  }
 
   if (app.currentProjectId === projectId) {
     app.currentProjectId = null;
@@ -449,26 +454,86 @@ function deleteCollectionData(collectionId) {
   collapsedCollectionIds.delete(collectionId);
 }
 
-/** localStorage keys written while copying a collection's state and settings to a leaving project. */
-const DETACH_COPY_STORAGE_KEYS = [
+/** Owner-keyed (`{ [ownerId]: … }`) localStorage stores that joining or leaving a collection writes. */
+const COLLECTION_CHANGE_OWNER_STORES = [
   SK_REVIEWS, SK_LINE_COMMENTS, SK_MEMOS, SK_AUTO_COMMENT_APPLIED,
   SK_PROJECT_EXCLUDE_FILE_RULES, SK_PROJECT_KEYWORDS, SK_PROJECT_EXTRACT_KEYWORDS, SK_PROJECT_AUTO_COMMENT_RULES,
 ];
-/** localStorage keys a move between collections may write (leaving the old one may also delete it). */
-const COLLECTION_MOVE_STORAGE_KEYS = [...DETACH_COPY_STORAGE_KEYS, SK_PROJECTS, SK_COLLECTIONS];
 
-/** Remembers the raw values of the given localStorage keys and returns a function that puts them back. */
-function snapshotStorageKeys(keys) {
-  const saved = keys.map(key => [key, localStorage.getItem(key)]);
+/** Raw owner-keyed object stored under `key`, or null when it isn't one. */
+function readOwnerStore(key) {
+  try {
+    const all = JSON.parse(localStorage.getItem(key) || '{}');
+    return all && typeof all === 'object' && !Array.isArray(all) ? all : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * Remembers what a collection change of `projectId` may touch — the given
+ * owners' entries in COLLECTION_CHANGE_OWNER_STORES, the project's collection
+ * and those owners' collection records — and returns a function that puts
+ * back just that. Other owners' entries (e.g. saved by another tab meanwhile)
+ * are left as they are now. The function returns whether everything was put
+ * back, and alerts when not.
+ */
+function snapshotCollectionChange(projectId, ownerIds) {
+  const json = (all, id) => (all && Object.prototype.hasOwnProperty.call(all, id) ? JSON.stringify(all[id]) : undefined);
+  const stores = COLLECTION_CHANGE_OWNER_STORES.map(key => {
+    const all = readOwnerStore(key);
+    return [key, ownerIds.map(id => [id, json(all, id)])];
+  });
+  const collectionId = getProjectCollectionId(projectId);
+  const collectionOrder = loadCollections().map(c => c.id);
+  const collections = loadCollections().filter(c => ownerIds.includes(c.id));
+
   return () => {
-    for (const [key, value] of saved) {
+    let ok = true;
+    const write = (key, value) => {
       try {
-        if (value === null) localStorage.removeItem(key);
-        else localStorage.setItem(key, value);
+        localStorage.setItem(key, JSON.stringify(value));
       } catch (e) {
         console.error(`Failed to restore ${key} in localStorage:`, e);
+        ok = false;
       }
+    };
+    for (const [key, entries] of stores) {
+      const all = readOwnerStore(key);
+      if (!all) {
+        ok = false;
+        continue;
+      }
+      let changed = false;
+      for (const [id, saved] of entries) {
+        if (json(all, id) === saved) continue;
+        if (saved === undefined) delete all[id];
+        else all[id] = JSON.parse(saved);
+        changed = true;
+      }
+      if (changed) write(key, all);
     }
+    const projects = loadProjects();
+    const proj = projects.find(p => p.id === projectId);
+    if (proj && proj.collectionId !== collectionId) {
+      if (collectionId) proj.collectionId = collectionId;
+      else delete proj.collectionId;
+      write(SK_PROJECTS, projects);
+    }
+    const current = loadCollections();
+    const missing = collections.filter(c => !current.some(x => x.id === c.id));
+    if (missing.length > 0) {
+      // Back in its original place; collections added since then go last.
+      const rank = c => (collectionOrder.includes(c.id) ? collectionOrder.indexOf(c.id) : Infinity);
+      write(SK_COLLECTIONS, [...current, ...missing].sort((a, b) => rank(a) - rank(b)));
+    }
+    if (!ok) {
+      alert(
+        `プロジェクト「${projectId}」のコレクションの所属変更を元に戻す保存にも失敗しました。\n` +
+        'レビュー状態・行コメント・メモ・設定の一部が失われているか、所属と一致していない可能性があります。'
+      );
+    }
+    return ok;
   };
 }
 
@@ -489,7 +554,7 @@ function detachProjectFromCollection(projectId, copyState = true) {
   const exists = loadCollections().some(c => c.id === collectionId);
   const copy = copyState && exists;
   // Only a copy writes anything before saveProjects(), so only then is there something to roll back.
-  const restore = copy ? snapshotStorageKeys(DETACH_COPY_STORAGE_KEYS) : () => {};
+  const restore = copy ? snapshotCollectionChange(projectId, [projectId, collectionId]) : () => {};
   if (copy && !(copyStateToOwner(collectionId, projectId) && copyCollectionSettingsToProject(collectionId, projectId))) {
     restore();
     return false;
@@ -511,7 +576,8 @@ function detachProjectFromCollection(projectId, copyState = true) {
 function attachProjectToCollection(projectId, collectionId) {
   if (getProjectCollectionId(projectId) === collectionId) return true;
   if (!loadProjects().some(p => p.id === projectId)) return false;
-  const restore = snapshotStorageKeys(COLLECTION_MOVE_STORAGE_KEYS);
+  const previousId = getProjectCollectionId(projectId);
+  const restore = snapshotCollectionChange(projectId, [projectId, collectionId, ...(previousId ? [previousId] : [])]);
   if (!detachProjectFromCollection(projectId)) return false;
   const projects = loadProjects();
   const proj = projects.find(p => p.id === projectId);
@@ -599,7 +665,7 @@ function detachProjectsFromCollections(projectIds) {
 function alertCollectionChangeAborted(projectId) {
   alert(
     `プロジェクト「${projectId}」のコレクションの所属を変更できなかったため、処理を中断しました。\n` +
-    'このプロジェクト以降は元の所属のままです。'
+    'このプロジェクトより後のプロジェクトは処理していません。'
   );
 }
 

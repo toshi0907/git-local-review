@@ -113,7 +113,7 @@ function applyCollectionAutoRulesToProject(projectId, rules = loadCollectionAuto
   if (!proj) return null;
   const match = matchCollectionAutoRules(proj.fileName, rules);
   if (!match) return null;
-  attachProjectToCollection(projectId, findOrCreateCollectionByName(match.name));
+  if (!attachProjectToCollection(projectId, findOrCreateCollectionByName(match.name))) return null;
   return match.name;
 }
 
@@ -141,9 +141,13 @@ function applyCollectionAutoRulesToExistingProjects() {
     'レビュー状態・行コメント・メモはコレクションに統合されます（同じハンクのレビュー状態はコレクション側を優先）。\n\n' +
     lines.join('\n') + '\n\nよろしいですか？'
   )) return;
-  for (const t of targets) applyCollectionAutoRulesToProject(t.project.id, rules);
+  let added = 0;
+  for (const t of targets) {
+    if (applyCollectionAutoRulesToProject(t.project.id, rules)) added++;
+  }
   refreshAfterCollectionChange();
-  alert(`${targets.length} 件のプロジェクトをコレクションに追加しました。`);
+  alert(`${added} 件のプロジェクトをコレクションに追加しました。` +
+    (added < targets.length ? `\n${targets.length - added} 件は保存に失敗したため追加できませんでした。` : ''));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
