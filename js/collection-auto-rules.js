@@ -141,13 +141,15 @@ function applyCollectionAutoRulesToExistingProjects() {
     'レビュー状態・行コメント・メモはコレクションに統合されます（同じハンクのレビュー状態はコレクション側を優先）。\n\n' +
     lines.join('\n') + '\n\nよろしいですか？'
   )) return;
+  // Stop at the first project that couldn't join (like the other bulk collection actions).
   let added = 0;
   for (const t of targets) {
-    if (applyCollectionAutoRulesToProject(t.project.id, rules)) added++;
+    if (!applyCollectionAutoRulesToProject(t.project.id, rules)) break;
+    added++;
   }
   refreshAfterCollectionChange();
   alert(`${added} 件のプロジェクトをコレクションに追加しました。` +
-    (added < targets.length ? `\n${targets.length - added} 件は保存に失敗したため追加できませんでした。` : ''));
+    (added < targets.length ? `\n保存に失敗したため、残りの ${targets.length - added} 件は追加せずに中断しました。` : ''));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

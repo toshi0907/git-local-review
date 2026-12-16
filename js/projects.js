@@ -289,10 +289,10 @@ function cloneJson(value) {
 
 /**
  * Merges `fromId`'s reviews/line comments/memos/auto-comment log into `toId`'s, then removes `fromId`'s. Existing `toId` review statuses win.
+ * Stops at the first failed save (earlier saves stay; the caller rolls back).
  * @returns {boolean} whether every save succeeded
  */
 function mergeStateIntoOwner(fromId, toId) {
-  let ok = true;
   const reviews = loadAllReviews();
   if (reviews[fromId]) {
     const target = ensureChild(reviews, toId);
@@ -303,7 +303,7 @@ function mergeStateIntoOwner(fromId, toId) {
       }
     }
     delete reviews[fromId];
-    ok = saveAllReviews(reviews) && ok;
+    if (!saveAllReviews(reviews)) return false;
   }
 
   const comments = loadAllLineComments();
@@ -324,7 +324,7 @@ function mergeStateIntoOwner(fromId, toId) {
       }
     }
     delete comments[fromId];
-    ok = saveAllLineComments(comments) && ok;
+    if (!saveAllLineComments(comments)) return false;
   }
 
   const memos = loadAllMemos();
@@ -333,7 +333,7 @@ function mergeStateIntoOwner(fromId, toId) {
     const ids = new Set(list.map(m => m.id));
     for (const m of memos[fromId]) if (!ids.has(m.id)) list.push(m);
     delete memos[fromId];
-    ok = saveAllMemos(memos) && ok;
+    if (!saveAllMemos(memos)) return false;
   }
 
   const applied = loadAllAutoCommentApplied();
@@ -348,9 +348,9 @@ function mergeStateIntoOwner(fromId, toId) {
       }
     }
     delete applied[fromId];
-    ok = saveAllAutoCommentApplied(applied) && ok;
+    if (!saveAllAutoCommentApplied(applied)) return false;
   }
-  return ok;
+  return true;
 }
 
 /**
@@ -508,7 +508,8 @@ function snapshotCollectionChange(projectId, ownerIds) {
     const all = readOwnerStore(key);
     return [key, ownerIds.map(id => [id, json(all, id)])];
   });
-  const collectionId = getProjectCollectionId(projectId);
+  // The stored value as is (even one pointing to a missing collection), not getProjectCollectionId().
+  const collectionId = loadProjects().find(p => p.id === projectId)?.collectionId;
   const collectionOrder = loadCollections().map(c => c.id);
   const collections = loadCollections().filter(c => ownerIds.includes(c.id));
 
@@ -609,8 +610,10 @@ function attachProjectToCollection(projectId, collectionId) {
 function attachProjectToCollectionNow(projectId, collectionId) {
   if (getProjectCollectionId(projectId) === collectionId) return true;
   if (!loadProjects().some(p => p.id === projectId)) return false;
+  // Leaving the previous collection only writes its entries when it gets deleted (no other members).
   const previousId = getProjectCollectionId(projectId);
-  const restore = snapshotCollectionChange(projectId, [projectId, collectionId, ...(previousId ? [previousId] : [])]);
+  const previousDeleted = previousId && getCollectionMemberIds(previousId).every(id => id === projectId);
+  const restore = snapshotCollectionChange(projectId, [projectId, collectionId, ...(previousDeleted ? [previousId] : [])]);
   if (!detachProjectFromCollection(projectId)) return false;
   const projects = loadProjects();
   const proj = projects.find(p => p.id === projectId);
