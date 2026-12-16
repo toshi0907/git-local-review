@@ -292,7 +292,7 @@ function findRawKeywordRanges(text, keywords, caseSensitive = false) {
 function countKeywordMatches(keywords, caseSensitive = false) {
   if (!keywords || keywords.length === 0 || !app.parsedDiff) return 0;
   let total = 0;
-  for (const file of app.parsedDiff) {
+  for (const file of getReviewFiles()) {
     for (const hunk of file.hunks) {
       for (const line of hunk.lines) {
         if (line.startsWith('\\')) continue; // "\ No newline at end of file" marker, not diff content
@@ -588,7 +588,7 @@ function extractKeywordMatches(raw, fileFilter = '', caseSensitive = false, adde
   const matchKeywords = caseSensitive ? keywords : keywords.map(kw => kw.toLowerCase());
   const lowerFileFilter = fileFilter.trim().toLowerCase();
   const results = [];
-  for (const file of app.parsedDiff) {
+  for (const file of getReviewFiles()) {
     if (lowerFileFilter && !file.filePath.toLowerCase().includes(lowerFileFilter)) continue;
     for (const hunk of file.hunks) {
       for (const line of hunk.lines) {

@@ -220,7 +220,8 @@ function applyAutoLineComments() {
   let added = 0;
   let logChanged = false;
 
-  for (const file of app.parsedDiff) {
+  // Excluded files aren't reviewed, so they get no auto comments either.
+  for (const file of getReviewFiles()) {
     const lowerPath = file.filePath.toLowerCase();
     const fileRules = rules.filter(r => !r.lowerFileFilter || lowerPath.includes(r.lowerFileFilter));
     if (fileRules.length === 0) continue;

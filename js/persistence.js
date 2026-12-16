@@ -78,10 +78,13 @@ function reconcileCollections() {
  * collection ID inside the existing per-ID maps, so they need no new fields.
  * schemaVersion 9 (issue #132): added `collectionAutoRules`
  * (SK_COLLECTION_AUTO_RULES, merged by id like `autoCommentRules`).
+ * schemaVersion 10: added `excludeFileRules`/`projectExcludeFileRules`
+ * (SK_EXCLUDE_FILE_RULES/SK_PROJECT_EXCLUDE_FILE_RULES, merged by id like
+ * `autoCommentRules`).
  */
 function buildExportData() {
   return {
-    schemaVersion: 9,
+    schemaVersion: 10,
     exportedAt: new Date().toISOString(),
     projects: loadProjects(),
     collections: loadCollections(),
@@ -96,6 +99,8 @@ function buildExportData() {
     autoCommentRules: loadGlobalAutoCommentRules(),
     projectAutoCommentRules: loadAllProjectAutoCommentRules(),
     autoCommentApplied: loadAllAutoCommentApplied(),
+    excludeFileRules: loadGlobalExcludeFileRules(),
+    projectExcludeFileRules: loadAllProjectExcludeFileRules(),
   };
 }
 
@@ -175,6 +180,26 @@ function mergeImportedAutoCommentRules(rawGlobal, rawByProjectId) {
   saveAllProjectAutoCommentRules(allProjectRules);
 }
 
+/** Merge imported exclude-file rules by id, same policy as mergeImportedAutoCommentRules(). */
+function mergeImportedExcludeFileRules(rawGlobal, rawByOwnerId) {
+  const importedGlobal = sanitizeExcludeFileRules(rawGlobal);
+  if (importedGlobal.length > 0) {
+    const byId = new Map(loadGlobalExcludeFileRules().map(r => [r.id, r]));
+    for (const r of importedGlobal) byId.set(r.id, r);
+    saveGlobalExcludeFileRules([...byId.values()]);
+  }
+
+  const importedByOwner = sanitizeProjectExcludeFileRulesMap(rawByOwnerId);
+  if (Object.keys(importedByOwner).length === 0) return;
+  const allOwnerRules = loadAllProjectExcludeFileRules();
+  for (const id of Object.keys(importedByOwner)) {
+    const byId = new Map((allOwnerRules[id] || []).map(r => [r.id, r]));
+    for (const r of importedByOwner[id]) byId.set(r.id, r);
+    allOwnerRules[id] = [...byId.values()];
+  }
+  saveAllProjectExcludeFileRules(allOwnerRules);
+}
+
 /**
  * Merge parsed app-data (projects + reviews + keyword categories + extraction
  * keywords) into localStorage: same-ID projects/categories/keywords are
@@ -194,7 +219,12 @@ function mergeImportedData(data) {
   mergeImportedAutoCommentRules(data.autoCommentRules, data.projectAutoCommentRules);
   mergeImportedCollectionAutoRules(data.collectionAutoRules);
   renderCollectionAutoRuleList();
-  if (importedProjects.length === 0) return 0;
+  mergeImportedExcludeFileRules(data.excludeFileRules, data.projectExcludeFileRules);
+  renderExcludeFileRuleList();
+  if (importedProjects.length === 0) {
+    if (app.currentProjectId && app.parsedDiff) applyAutoLineComments(); // see the end of this function
+    return 0;
+  }
 
   const byId = new Map(loadProjects().map(p => [p.id, p]));
   for (const p of importedProjects) {
@@ -245,6 +275,11 @@ function mergeImportedData(data) {
 
   // Last, so it also cleans up / folds in the state written just above.
   reconcileCollections();
+
+  // Imported exclude rules / collection membership may un-exclude files of
+  // the shown diff; give them the auto comments they missed (callers
+  // re-render the diff and memo UI).
+  if (app.currentProjectId && app.parsedDiff) applyAutoLineComments();
 
   return importedProjects.length;
 }

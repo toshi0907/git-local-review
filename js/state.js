@@ -42,6 +42,10 @@ const SK_COLLECTIONS      = 'gitLocalReview_collections';
 const SK_COLLECTION_INITIAL_STATE = 'gitLocalReview_collectionInitialState';
 /** Collection auto-add rules (issue #132): [{ id, pattern }], matched top to bottom against a new project's file name. */
 const SK_COLLECTION_AUTO_RULES = 'gitLocalReview_collectionAutoRules';
+/** Global excluded-file rules: [{ id, pattern, enabled }], .gitignore-style globs matched against diff file paths. */
+const SK_EXCLUDE_FILE_RULES = 'gitLocalReview_excludeFileRules';
+/** Per-project/collection excluded-file rules: { [ownerId]: rule[] }, same rule shape as SK_EXCLUDE_FILE_RULES. */
+const SK_PROJECT_EXCLUDE_FILE_RULES = 'gitLocalReview_projectExcludeFileRules';
 /** Diff font (issue #139): { family, size } JSON; '' family = default. localStorage only (fonts differ per device), not exported. */
 const SK_DIFF_FONT        = 'gitLocalReview_diffFont';
 
@@ -111,6 +115,8 @@ const app = {
   hideDoneLineComments: false,
   /** @type {boolean} When true, every line comment is temporarily hidden in the diff (not persisted; resets on reload) */
   hideAllLineComments: false,
+  /** @type {boolean} When true, files excluded by the exclude-file rules are rendered (greyed out, still not counted in progress); not persisted */
+  showExcludedFiles: false,
   /** Index into the flat, document-order list of currently rendered hunk cards
    *  that has keyboard focus (j/k to move, Space to cycle its review status). -1 = none. */
   focusedHunkIndex: -1,

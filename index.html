@@ -57,6 +57,9 @@
   <button type="button" class="extract-toggle-btn topbar-icon" id="auto-comment-modal-open-btn" aria-label="自動行コメント" data-tooltip="自動行コメント" aria-haspopup="dialog" aria-controls="auto-comment-modal-overlay" aria-expanded="false">
     <span aria-hidden="true">🤖</span>
   </button>
+  <button type="button" class="extract-toggle-btn topbar-icon" id="exclude-file-modal-open-btn" aria-label="除外ファイル" data-tooltip="除外ファイル" aria-haspopup="dialog" aria-controls="exclude-file-modal-overlay" aria-expanded="false">
+    <span aria-hidden="true">🚫</span>
+  </button>
   <button type="button" class="memo-toggle-btn topbar-icon" id="memo-toggle-btn" aria-label="レビューメモ" data-tooltip="レビューメモ" aria-expanded="false" aria-controls="memo-panel">
     <span aria-hidden="true">📝</span><span class="memo-badge" id="memo-badge" hidden>0</span>
   </button>
@@ -417,6 +420,37 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="exclude-file-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="exclude-file-modal-title">
+  <div class="modal extract-modal">
+    <div class="settings-modal-header">
+      <h2 id="exclude-file-modal-title">🚫 除外ファイル</h2>
+      <button type="button" class="settings-modal-close" id="exclude-file-modal-close" aria-label="閉じる">✕</button>
+    </div>
+    <div class="extract-modal-body">
+      <p class="auto-comment-help">パターンに一致したファイルをレビュー対象から外します。除外したファイルは差分に表示されず、進捗・ファイル一覧・キーワード抽出・自動行コメントの対象にもなりません（レビュー状態やコメントは削除されず、ルールを外すと元に戻ります）。</p>
+      <ul class="exclude-file-help">
+        <li><code>*.lock</code> — <code>/</code> を含まないパターンは、どの階層のファイル名にも一致</li>
+        <li><code>dist/</code> — 末尾の <code>/</code> はそのディレクトリ以下すべて</li>
+        <li><code>src/generated/*.ts</code> — <code>/</code> を含むパターンはパスの先頭から一致（<code>*</code> は <code>/</code> をまたがない）</li>
+        <li><code>**/*.min.js</code> — <code>**</code> は複数階層に一致</li>
+        <li><code>!keep.lock</code> — 先頭の <code>!</code> は、それより前のルールで除外したファイルを対象に戻す（全体 → コレクション → プロジェクトの順に評価）</li>
+        <li><code>pages/\[id\].tsx</code> — <code>\</code> の直後の文字は特別な意味を持たない文字として扱う</li>
+      </ul>
+      <div class="extract-keywords-row-header">
+        <label>ルール（大文字小文字は区別しません）</label>
+        <div class="extract-keywords-row-header-actions">
+          <button type="button" id="exclude-file-add-btn" class="extract-keyword-add-btn" title="ルールを追加">+ ルール</button>
+        </div>
+      </div>
+      <div id="exclude-file-rules" class="extract-keywords"></div>
+      <div class="exclude-file-preview">
+        <div class="exclude-file-preview-summary" id="exclude-file-preview-summary" role="status"></div>
+        <ul class="exclude-file-preview-list" id="exclude-file-preview-list"></ul>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- アプリ本体。トップレベルの宣言はスクリプト間で共有されるため、読み込み順に依存する（init.js は最後）。 -->
 <script src="js/state.js"></script>
 <script src="js/encoding.js"></script>
@@ -433,6 +467,7 @@
 <script src="js/events.js"></script>
 <script src="js/keywords-ui.js"></script>
 <script src="js/auto-comments.js"></script>
+<script src="js/exclude-files.js"></script>
 <script src="js/collection-auto-rules.js"></script>
 <script src="js/init.js"></script>
 </body>

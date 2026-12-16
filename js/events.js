@@ -330,6 +330,11 @@ document.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (e.key === 'Escape' && isExcludeFileModalOpen()) {
+    closeExcludeFileModal();
+    return;
+  }
+
   if (e.key === 'Escape' && !WIDE_LAYOUT_MEDIA_QUERY.matches && isMemoPanelOpen()) {
     closeMemoPanel();
     return;
@@ -346,7 +351,7 @@ document.addEventListener('keydown', (e) => {
   const tag = e.target && e.target.tagName;
   const isTyping = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable);
   const focusInMemoPanel = document.getElementById('memo-panel').contains(e.target);
-  if (isTyping || modalOverlay.classList.contains('active') || isSettingsModalOpen() || isKeywordModalOpen() || isExtractModalOpen() || isAutoCommentModalOpen() || focusInMemoPanel) return;
+  if (isTyping || modalOverlay.classList.contains('active') || isSettingsModalOpen() || isKeywordModalOpen() || isExtractModalOpen() || isAutoCommentModalOpen() || isExcludeFileModalOpen() || focusInMemoPanel) return;
 
   if (e.key === 'j') {
     e.preventDefault();
@@ -437,7 +442,7 @@ window.addEventListener('drop', async (e) => {
   dropOverlay.classList.remove('active');
 
   // Avoid stacking a new load on top of an already-open conflict, settings, keyword-highlight, or extraction modal.
-  if (modalOverlay.classList.contains('active') || isSettingsModalOpen() || isKeywordModalOpen() || isExtractModalOpen() || isAutoCommentModalOpen()) return;
+  if (modalOverlay.classList.contains('active') || isSettingsModalOpen() || isKeywordModalOpen() || isExtractModalOpen() || isAutoCommentModalOpen() || isExcludeFileModalOpen()) return;
 
   const { files, handles } = await filesFromDataTransfer(e.dataTransfer);
   if (files.length === 0) return;

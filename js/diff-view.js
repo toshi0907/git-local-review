@@ -139,8 +139,8 @@ function renderDiff() {
   app.fileProgressEls.clear();
   app.hunkCards = [];
 
-  const files = app.parsedDiff;
-  if (!files || files.length === 0) {
+  const allFiles = app.parsedDiff;
+  if (!allFiles || allFiles.length === 0) {
     emptyState.style.display = 'block';
     clearOverallProgress();
     app.focusedHunkIndex = -1;
@@ -152,6 +152,12 @@ function renderDiff() {
   }
 
   emptyState.style.display = 'none';
+
+  // Files matched by the exclude-file rules are left out of the review: not
+  // rendered (unless app.showExcludedFiles) and never counted in progress.
+  const { included: files, excluded: excludedFiles } = partitionExcludedFiles(allFiles, app.currentProjectId);
+  const excludedSet = new Set(excludedFiles);
+  if (excludedFiles.length > 0) container.appendChild(buildExcludedFilesNotice(excludedFiles));
 
   const allReviews     = loadAllReviews();
   const ownerId        = currentStateOwnerId();
@@ -200,7 +206,11 @@ function renderDiff() {
 
   let lastCommitHash; // undefined = no commit group started yet; distinct from a real hash and from null (plain-diff files)
 
-  for (const file of files) {
+  // Walk every file in diff order so temporarily shown excluded files stay
+  // in their commit groups; excluded ones are skipped unless shown.
+  for (const file of allFiles) {
+    const isExcluded = excludedSet.has(file);
+    if (isExcluded && !app.showExcludedFiles) continue;
     const fileReviews = projectReviews[file.filePath] || Object.create(null);
     let reviewedCnt = 0, needsChangesCnt = 0, onHoldCnt = 0;
     for (const h of file.hunks) {
@@ -209,10 +219,12 @@ function renderDiff() {
       if (status === 'needs_changes') needsChangesCnt++;
       if (status === 'on_hold') onHoldCnt++;
     }
-    totalHunks        += file.hunks.length;
-    totalReviewed      += reviewedCnt;
-    totalNeedsChanges  += needsChangesCnt;
-    totalOnHold        += onHoldCnt;
+    if (!isExcluded) {
+      totalHunks        += file.hunks.length;
+      totalReviewed      += reviewedCnt;
+      totalNeedsChanges  += needsChangesCnt;
+      totalOnHold        += onHoldCnt;
+    }
 
     // Skip files with no hunk matching the active filter.
     const hasVisibleHunk = !filterActive || file.hunks.some(h => hunkVisible(file.filePath, h, fileReviews[h.hash] || null));
@@ -226,7 +238,7 @@ function renderDiff() {
     lastCommitHash = file.commit ? file.commit.hash : null;
 
     const section = document.createElement('div');
-    section.className = 'file-section';
+    section.className = 'file-section' + (isExcluded ? ' file-section-excluded' : '');
 
     // File header
     const fileHeader = document.createElement('div');
@@ -237,9 +249,14 @@ function renderDiff() {
     pathEl.textContent = file.filePath;
 
     const progressEl = document.createElement('span');
-    progressEl.className = 'file-progress' + (reviewedCnt === file.hunks.length ? ' complete' : '');
-    progressEl.textContent = `${reviewedCnt} / ${file.hunks.length} hunk レビュー済み`;
-    app.fileProgressEls.set(file.filePath, progressEl);
+    if (isExcluded) {
+      progressEl.className = 'file-progress file-excluded-label';
+      progressEl.textContent = '🚫 除外中（進捗に含まれません）';
+    } else {
+      progressEl.className = 'file-progress' + (reviewedCnt === file.hunks.length ? ' complete' : '');
+      progressEl.textContent = `${reviewedCnt} / ${file.hunks.length} hunk レビュー済み`;
+      app.fileProgressEls.set(file.filePath, progressEl);
+    }
 
     fileHeader.appendChild(pathEl);
     fileHeader.appendChild(progressEl);
@@ -260,7 +277,12 @@ function renderDiff() {
     renderedSections++;
   }
 
-  if (filterActive && renderedSections === 0) {
+  if (files.length === 0 && renderedSections === 0) {
+    const msg = document.createElement('div');
+    msg.className = 'empty-state';
+    msg.innerHTML = '<span class="icon" aria-hidden="true">🚫</span>すべてのファイルがレビュー対象から除外されています';
+    container.appendChild(msg);
+  } else if (filterActive && renderedSections === 0) {
     const msg = document.createElement('div');
     msg.className = 'empty-state';
     const onlyNeedsChanges = !app.commentFilter && !textMatcher && filter.needs_changes && !filter.unreviewed && !filter.approved && !filter.on_hold;
@@ -1121,7 +1143,7 @@ function refreshProgress() {
   const projectReviews = (loadAllReviews()[currentStateOwnerId()]) || Object.create(null);
   let totalHunks = 0, totalReviewed = 0, totalNeedsChanges = 0, totalOnHold = 0;
 
-  for (const file of app.parsedDiff) {
+  for (const file of getReviewFiles()) {
     const fileReviews = projectReviews[file.filePath] || Object.create(null);
     let rev = 0, needsChanges = 0, onHold = 0;
     for (const h of file.hunks) {
