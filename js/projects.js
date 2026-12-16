@@ -460,6 +460,29 @@ const COLLECTION_CHANGE_OWNER_STORES = [
   SK_PROJECT_EXCLUDE_FILE_RULES, SK_PROJECT_KEYWORDS, SK_PROJECT_EXTRACT_KEYWORDS, SK_PROJECT_AUTO_COMMENT_RULES,
 ];
 
+let alertDeferDepth = 0;
+
+/**
+ * Runs `fn` with alert() calls held back until it returns. A failing save
+ * alerts, and while an alert is open another tab can write; holding the
+ * alerts until after the rollback means nothing else is written between a
+ * snapshot and its restore, so the restore only puts back what we wrote.
+ */
+function withDeferredAlerts(fn) {
+  if (alertDeferDepth > 0) return fn();
+  const messages = [];
+  const originalAlert = window.alert;
+  window.alert = message => { messages.push(message); };
+  alertDeferDepth++;
+  try {
+    return fn();
+  } finally {
+    alertDeferDepth--;
+    window.alert = originalAlert;
+    for (const message of messages) window.alert(message);
+  }
+}
+
 /** Raw owner-keyed object stored under `key`, or null when it isn't one. */
 function readOwnerStore(key) {
   try {
@@ -474,9 +497,10 @@ function readOwnerStore(key) {
  * Remembers what a collection change of `projectId` may touch — the given
  * owners' entries in COLLECTION_CHANGE_OWNER_STORES, the project's collection
  * and those owners' collection records — and returns a function that puts
- * back just that. Other owners' entries (e.g. saved by another tab meanwhile)
- * are left as they are now. The function returns whether everything was put
- * back, and alerts when not.
+ * back just that: entries that are as they were are left alone, and other
+ * owners' entries aren't touched. Run it under withDeferredAlerts() so no
+ * other tab writes in between. The function returns whether everything was
+ * put back, and alerts when not.
  */
 function snapshotCollectionChange(projectId, ownerIds) {
   const json = (all, id) => (all && Object.prototype.hasOwnProperty.call(all, id) ? JSON.stringify(all[id]) : undefined);
@@ -547,6 +571,10 @@ function snapshotCollectionChange(projectId, ownerIds) {
  * @returns {boolean} whether the project is no longer in a collection
  */
 function detachProjectFromCollection(projectId, copyState = true) {
+  return withDeferredAlerts(() => detachProjectFromCollectionNow(projectId, copyState));
+}
+
+function detachProjectFromCollectionNow(projectId, copyState) {
   const projects = loadProjects();
   const proj = projects.find(p => p.id === projectId);
   if (!proj || !proj.collectionId) return true;
@@ -575,6 +603,10 @@ function detachProjectFromCollection(projectId, copyState = true) {
  * @returns {boolean} whether the project is now in the collection
  */
 function attachProjectToCollection(projectId, collectionId) {
+  return withDeferredAlerts(() => attachProjectToCollectionNow(projectId, collectionId));
+}
+
+function attachProjectToCollectionNow(projectId, collectionId) {
   if (getProjectCollectionId(projectId) === collectionId) return true;
   if (!loadProjects().some(p => p.id === projectId)) return false;
   const previousId = getProjectCollectionId(projectId);
