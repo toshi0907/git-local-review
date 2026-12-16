@@ -554,7 +554,8 @@ function detachProjectFromCollection(projectId, copyState = true) {
   const exists = loadCollections().some(c => c.id === collectionId);
   const copy = copyState && exists;
   // Only a copy writes anything before saveProjects(), so only then is there something to roll back.
-  const restore = copy ? snapshotCollectionChange(projectId, [projectId, collectionId]) : () => {};
+  // The copy only reads the collection's entries, so just the project's own are put back.
+  const restore = copy ? snapshotCollectionChange(projectId, [projectId]) : () => {};
   if (copy && !(copyStateToOwner(collectionId, projectId) && copyCollectionSettingsToProject(collectionId, projectId))) {
     restore();
     return false;
