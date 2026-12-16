@@ -206,12 +206,15 @@ function loadProjects() {
   }
 }
 
+/** @returns {boolean} whether the save succeeded */
 function saveProjects(projects) {
   try {
     localStorage.setItem(SK_PROJECTS, JSON.stringify(projects));
+    return true;
   } catch (e) {
     console.error('Failed to save projects to localStorage:', e);
     alert('プロジェクトの保存に失敗しました。ストレージの容量が不足している可能性があります。');
+    return false;
   }
 }
 
@@ -296,12 +299,15 @@ function loadAllReviews() {
   }
 }
 
+/** @returns {boolean} whether the save succeeded */
 function saveAllReviews(reviews) {
   try {
     localStorage.setItem(SK_REVIEWS, JSON.stringify(reviews));
+    return true;
   } catch (e) {
     console.error('Failed to save reviews to localStorage:', e);
     alert('レビュー状態の保存に失敗しました。ストレージの容量が不足している可能性があります。');
+    return false;
   }
 }
 
@@ -336,12 +342,15 @@ function loadAllMemos() {
   }
 }
 
+/** @returns {boolean} whether the save succeeded */
 function saveAllMemos(memos) {
   try {
     localStorage.setItem(SK_MEMOS, JSON.stringify(memos));
+    return true;
   } catch (e) {
     console.error('Failed to save memos to localStorage:', e);
     alert('メモの保存に失敗しました。ストレージの容量が不足している可能性があります。');
+    return false;
   }
 }
 

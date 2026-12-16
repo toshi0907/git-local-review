@@ -496,7 +496,7 @@ renderProjectList()
 |---|---|
 | 作成（`createCollectionFromProjects()`） | 名前を入力（初期値は先頭のプロジェクトのファイル名から拡張子を除いたもの）し、選択したプロジェクトを順に参加させる。1件から作成可能 |
 | 参加（`attachProjectToCollection()`） | 別のコレクションに所属していれば先に除外し、`mergeStateIntoOwner(projectId, collectionId)` でプロジェクト自身の状態をコレクションへ統合（同じハンクのレビュー状態はコレクション側を優先、行コメント・メモは ID で重複排除して追加、適用済みログは和集合）してからプロジェクト側を削除。プロジェクト範囲の設定はそのまま残す |
-| 除外（`detachProjectFromCollection()`） | `copyStateToOwner()` でコレクションの状態をプロジェクトIDの下へコピーし、`copyCollectionSettingsToProject()` でコレクション範囲の設定をプロジェクト範囲へコピー（新しい ID を採番し、自動行コメントの適用済みログもその ID に書き換える）。メンバーが0件になったコレクションは `deleteCollectionData()` で自動削除 |
+| 除外（`detachProjectFromCollection()`） | `copyStateToOwner()` でコレクションの状態をプロジェクトIDの下へコピーし、`copyCollectionSettingsToProject()` でコレクション範囲の設定をプロジェクト範囲へコピー（新しい ID を採番し、自動行コメントの適用済みログもその ID に書き換える）。メンバーが0件になったコレクションは `deleteCollectionData()` で自動削除。コピーやプロジェクト一覧の保存に失敗した場合は、`snapshotStorageKeys()` で控えておいた値に戻して所属を変えずに `false` を返す（コレクションとその状態・設定は削除しない）。複数件を処理する `attachProjectsToCollection()` / `detachProjectsFromCollections()` は失敗した時点でアラートを出して中断し、新規コレクション作成・既存への追加・選択モードでの除外・解散はそこで処理を打ち切る |
 | 名前変更・解散 | `renameCollection()` / `dissolveCollection()`（全メンバーを除外 → 自動削除） |
 | プロジェクトの削除 | 状態をコピーせずに除外（共有状態は残りのメンバーのために残す）。最後の1件なら自動削除 |
 | リセット | 所属中はコレクションで共有しているレビュー状態をリセット |

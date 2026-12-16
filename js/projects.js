@@ -343,7 +343,10 @@ function mergeStateIntoOwner(fromId, toId) {
   }
 }
 
-/** Replaces `toId`'s reviews/line comments/memos/auto-comment log with a copy of `fromId`'s (`fromId` is left untouched). */
+/**
+ * Replaces `toId`'s reviews/line comments/memos/auto-comment log with a copy of `fromId`'s (`fromId` is left untouched).
+ * @returns {boolean} whether every save succeeded
+ */
 function copyStateToOwner(fromId, toId) {
   const stores = [
     [loadAllReviews, saveAllReviews],
@@ -356,8 +359,9 @@ function copyStateToOwner(fromId, toId) {
     if (!all[fromId] && !all[toId]) continue;
     if (all[fromId]) all[toId] = cloneJson(all[fromId]);
     else delete all[toId];
-    save(all);
+    if (!save(all)) return false;
   }
+  return true;
 }
 
 /**
@@ -366,41 +370,47 @@ function copyStateToOwner(fromId, toId) {
  * fresh ID (so they never clash with the originals if the project rejoins).
  * The project's auto-comment log is rewritten to the new rule IDs, so lines
  * the copied rules already handled stay handled.
+ * Stops at the first failed save (earlier saves stay; the caller rolls back).
+ * @returns {boolean} whether every save succeeded
  */
 function copyCollectionSettingsToProject(collectionId, projectId) {
   const excludeRules = loadProjectExcludeFileRules(collectionId);
   if (excludeRules.length > 0) {
     // Before the project's own rules, keeping the collection → project
     // evaluation order (a project `!x` rule must still override them).
-    saveProjectExcludeFileRules(projectId, [
+    const saved = saveProjectExcludeFileRules(projectId, [
       ...excludeRules.map(r => ({ ...r, id: generateExcludeFileRuleId() })),
       ...loadProjectExcludeFileRules(projectId),
     ]);
+    if (!saved) return false;
   }
 
   const categories = loadProjectKeywordCategories(collectionId);
   if (categories.length > 0) {
-    saveProjectKeywordCategories(projectId, [
+    const saved = saveProjectKeywordCategories(projectId, [
       ...loadProjectKeywordCategories(projectId),
       ...categories.map(c => ({ ...c, id: generateKeywordCategoryId() })),
     ]);
+    if (!saved) return false;
   }
 
   const keywords = loadProjectExtractKeywords(collectionId);
   if (keywords.length > 0) {
-    saveProjectExtractKeywords(projectId, [
+    const saved = saveProjectExtractKeywords(projectId, [
       ...loadProjectExtractKeywords(projectId),
       ...keywords.map(k => ({ ...k, id: generateExtractKeywordId() })),
     ]);
+    if (!saved) return false;
   }
 
   const rules = loadProjectAutoCommentRules(collectionId);
   if (rules.length > 0) {
     const newIds = new Map(rules.map(r => [r.id, generateAutoCommentRuleId()]));
-    saveProjectAutoCommentRules(projectId, [
+    const saved = saveProjectAutoCommentRules(projectId, [
       ...loadProjectAutoCommentRules(projectId),
       ...rules.map(r => ({ ...r, id: newIds.get(r.id) })),
     ]);
+    if (!saved) return false;
     const applied = loadAllAutoCommentApplied();
     const log = applied[projectId];
     if (log) {
@@ -411,9 +421,10 @@ function copyCollectionSettingsToProject(collectionId, projectId) {
           }
         }
       }
-      saveAllAutoCommentApplied(applied);
+      if (!saveAllAutoCommentApplied(applied)) return false;
     }
   }
+  return true;
 }
 
 /** Removes a collection and everything stored under its ID (its members must already have left). */
@@ -433,37 +444,72 @@ function deleteCollectionData(collectionId) {
   collapsedCollectionIds.delete(collectionId);
 }
 
+/** localStorage keys written while copying a collection's state and settings to a leaving project. */
+const DETACH_COPY_STORAGE_KEYS = [
+  SK_REVIEWS, SK_LINE_COMMENTS, SK_MEMOS, SK_AUTO_COMMENT_APPLIED,
+  SK_PROJECT_EXCLUDE_FILE_RULES, SK_PROJECT_KEYWORDS, SK_PROJECT_EXTRACT_KEYWORDS, SK_PROJECT_AUTO_COMMENT_RULES,
+];
+
+/** Remembers the raw values of the given localStorage keys and returns a function that puts them back. */
+function snapshotStorageKeys(keys) {
+  const saved = keys.map(key => [key, localStorage.getItem(key)]);
+  return () => {
+    for (const [key, value] of saved) {
+      try {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      } catch (e) {
+        console.error(`Failed to restore ${key} in localStorage:`, e);
+      }
+    }
+  };
+}
+
 /**
  * Takes a project out of its collection (no-op if it isn't in one). With
  * `copyState`, the collection's state and collection-scoped settings are
  * copied to the project first (skipped when the project is being deleted).
  * Deletes the collection once it has no members left.
+ * If a save fails, whatever was already copied is rolled back and the
+ * project stays in the collection (which, with its data, is kept).
+ * @returns {boolean} whether the project is no longer in a collection
  */
 function detachProjectFromCollection(projectId, copyState = true) {
   const projects = loadProjects();
   const proj = projects.find(p => p.id === projectId);
-  if (!proj || !proj.collectionId) return;
+  if (!proj || !proj.collectionId) return true;
   const collectionId = proj.collectionId;
   const exists = loadCollections().some(c => c.id === collectionId);
+  const restore = snapshotStorageKeys(DETACH_COPY_STORAGE_KEYS);
   if (copyState && exists) {
-    copyStateToOwner(collectionId, projectId);
-    copyCollectionSettingsToProject(collectionId, projectId);
+    if (!copyStateToOwner(collectionId, projectId) || !copyCollectionSettingsToProject(collectionId, projectId)) {
+      restore();
+      return false;
+    }
   }
   delete proj.collectionId;
-  saveProjects(projects);
+  if (!saveProjects(projects)) {
+    restore();
+    return false;
+  }
   if (exists && getCollectionMemberIds(collectionId, projects).length === 0) deleteCollectionData(collectionId);
+  return true;
 }
 
-/** Puts a project into a collection, first leaving any other collection it's in, and merges its state into the collection's. */
+/**
+ * Puts a project into a collection, first leaving any other collection it's in, and merges its state into the collection's.
+ * @returns {boolean} false when leaving the previous collection failed (nothing was changed then)
+ */
 function attachProjectToCollection(projectId, collectionId) {
-  if (getProjectCollectionId(projectId) === collectionId) return;
-  detachProjectFromCollection(projectId);
+  if (getProjectCollectionId(projectId) === collectionId) return true;
+  if (!detachProjectFromCollection(projectId)) return false;
   mergeStateIntoOwner(projectId, collectionId);
   const projects = loadProjects();
   const proj = projects.find(p => p.id === projectId);
-  if (!proj) return;
+  if (!proj) return false;
   proj.collectionId = collectionId;
   saveProjects(projects);
+  return true;
 }
 
 /** File name without its last extension, as a default collection name. */
@@ -502,9 +548,48 @@ function createCollectionFromProjects(projectIds) {
 
   const collection = { id: generateCollectionId(), name, createdAt: Date.now() };
   saveCollections([...loadCollections(), collection]);
-  for (const id of ids) attachProjectToCollection(id, collection.id);
+  const ok = attachProjectsToCollection(ids, collection.id);
+  // Don't leave an empty collection behind when not even the first project could move in.
+  if (getCollectionMemberIds(collection.id).length === 0) deleteCollectionData(collection.id);
   refreshAfterCollectionChange();
+  return ok;
+}
+
+/**
+ * Moves projects into a collection in order, stopping at the first one that
+ * can't leave its previous collection (the rest stay where they are).
+ * @returns {boolean} whether every project was moved
+ */
+function attachProjectsToCollection(projectIds, collectionId) {
+  for (const id of projectIds) {
+    if (!attachProjectToCollection(id, collectionId)) {
+      alertCollectionChangeAborted(id);
+      return false;
+    }
+  }
   return true;
+}
+
+/**
+ * Takes projects out of their collections in order, stopping at the first one
+ * whose copy of the collection's state/settings couldn't be saved.
+ * @returns {boolean} whether every project was taken out
+ */
+function detachProjectsFromCollections(projectIds) {
+  for (const id of projectIds) {
+    if (!detachProjectFromCollection(id)) {
+      alertCollectionChangeAborted(id);
+      return false;
+    }
+  }
+  return true;
+}
+
+function alertCollectionChangeAborted(projectId) {
+  alert(
+    `プロジェクト「${projectId}」をコレクションから外せなかったため、処理を中断しました。\n` +
+    'コレクションの状態・設定をプロジェクトにコピーして保存できませんでした。このプロジェクト以降は元の所属のままです。'
+  );
 }
 
 /** Moves the given projects into an existing collection. */
@@ -518,9 +603,9 @@ function addProjectsToCollection(projectIds, collectionId) {
     'レビュー状態・行コメント・メモはコレクションに統合されます（同じハンクのレビュー状態はコレクション側を優先）。\n' +
     '別のコレクションに入っているプロジェクトは、そのコレクションから外したうえで移動します。よろしいですか？'
   )) return false;
-  for (const id of ids) attachProjectToCollection(id, collectionId);
+  const ok = attachProjectsToCollection(ids, collectionId);
   refreshAfterCollectionChange();
-  return true;
+  return ok;
 }
 
 /** Takes the given projects out of their collections, copying the shared state back to each. */
@@ -535,9 +620,9 @@ function removeProjectsFromCollections(projectIds) {
     'コレクションのレビュー状態・行コメント・メモと、コレクション範囲の設定は各プロジェクトにコピーされます。\n' +
     'プロジェクトがなくなったコレクションは自動で削除されます。よろしいですか？'
   )) return false;
-  for (const id of ids) detachProjectFromCollection(id);
+  const ok = detachProjectsFromCollections(ids);
   refreshAfterCollectionChange();
-  return true;
+  return ok;
 }
 
 function renameCollection(collectionId) {
@@ -560,7 +645,7 @@ function dissolveCollection(collectionId) {
     `コレクション「${collection.name}」を解散しますか？\n` +
     'レビュー状態・行コメント・メモと、コレクション範囲の設定は各プロジェクトにコピーされます。'
   )) return;
-  for (const id of getCollectionMemberIds(collectionId)) detachProjectFromCollection(id);
+  detachProjectsFromCollections(getCollectionMemberIds(collectionId));
   refreshAfterCollectionChange();
 }
 
