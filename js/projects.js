@@ -282,8 +282,12 @@ function cloneJson(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-/** Merges `fromId`'s reviews/line comments/memos/auto-comment log into `toId`'s, then removes `fromId`'s. Existing `toId` review statuses win. */
+/**
+ * Merges `fromId`'s reviews/line comments/memos/auto-comment log into `toId`'s, then removes `fromId`'s. Existing `toId` review statuses win.
+ * @returns {boolean} whether every save succeeded
+ */
 function mergeStateIntoOwner(fromId, toId) {
+  let ok = true;
   const reviews = loadAllReviews();
   if (reviews[fromId]) {
     const target = ensureChild(reviews, toId);
@@ -294,7 +298,7 @@ function mergeStateIntoOwner(fromId, toId) {
       }
     }
     delete reviews[fromId];
-    saveAllReviews(reviews);
+    ok = saveAllReviews(reviews) && ok;
   }
 
   const comments = loadAllLineComments();
@@ -315,7 +319,7 @@ function mergeStateIntoOwner(fromId, toId) {
       }
     }
     delete comments[fromId];
-    saveAllLineComments(comments);
+    ok = saveAllLineComments(comments) && ok;
   }
 
   const memos = loadAllMemos();
@@ -324,7 +328,7 @@ function mergeStateIntoOwner(fromId, toId) {
     const ids = new Set(list.map(m => m.id));
     for (const m of memos[fromId]) if (!ids.has(m.id)) list.push(m);
     delete memos[fromId];
-    saveAllMemos(memos);
+    ok = saveAllMemos(memos) && ok;
   }
 
   const applied = loadAllAutoCommentApplied();
@@ -339,8 +343,9 @@ function mergeStateIntoOwner(fromId, toId) {
       }
     }
     delete applied[fromId];
-    saveAllAutoCommentApplied(applied);
+    ok = saveAllAutoCommentApplied(applied) && ok;
   }
+  return ok;
 }
 
 /**
@@ -449,6 +454,8 @@ const DETACH_COPY_STORAGE_KEYS = [
   SK_REVIEWS, SK_LINE_COMMENTS, SK_MEMOS, SK_AUTO_COMMENT_APPLIED,
   SK_PROJECT_EXCLUDE_FILE_RULES, SK_PROJECT_KEYWORDS, SK_PROJECT_EXTRACT_KEYWORDS, SK_PROJECT_AUTO_COMMENT_RULES,
 ];
+/** localStorage keys a move between collections may write (leaving the old one may also delete it). */
+const COLLECTION_MOVE_STORAGE_KEYS = [...DETACH_COPY_STORAGE_KEYS, SK_PROJECTS, SK_COLLECTIONS];
 
 /** Remembers the raw values of the given localStorage keys and returns a function that puts them back. */
 function snapshotStorageKeys(keys) {
@@ -480,12 +487,12 @@ function detachProjectFromCollection(projectId, copyState = true) {
   if (!proj || !proj.collectionId) return true;
   const collectionId = proj.collectionId;
   const exists = loadCollections().some(c => c.id === collectionId);
-  const restore = snapshotStorageKeys(DETACH_COPY_STORAGE_KEYS);
-  if (copyState && exists) {
-    if (!copyStateToOwner(collectionId, projectId) || !copyCollectionSettingsToProject(collectionId, projectId)) {
-      restore();
-      return false;
-    }
+  const copy = copyState && exists;
+  // Only a copy writes anything before saveProjects(), so only then is there something to roll back.
+  const restore = copy ? snapshotStorageKeys(DETACH_COPY_STORAGE_KEYS) : () => {};
+  if (copy && !(copyStateToOwner(collectionId, projectId) && copyCollectionSettingsToProject(collectionId, projectId))) {
+    restore();
+    return false;
   }
   delete proj.collectionId;
   if (!saveProjects(projects)) {
@@ -498,17 +505,21 @@ function detachProjectFromCollection(projectId, copyState = true) {
 
 /**
  * Puts a project into a collection, first leaving any other collection it's in, and merges its state into the collection's.
- * @returns {boolean} false when leaving the previous collection failed (nothing was changed then)
+ * If a save fails, everything (including leaving the previous collection) is rolled back.
+ * @returns {boolean} whether the project is now in the collection
  */
 function attachProjectToCollection(projectId, collectionId) {
   if (getProjectCollectionId(projectId) === collectionId) return true;
+  if (!loadProjects().some(p => p.id === projectId)) return false;
+  const restore = snapshotStorageKeys(COLLECTION_MOVE_STORAGE_KEYS);
   if (!detachProjectFromCollection(projectId)) return false;
-  mergeStateIntoOwner(projectId, collectionId);
   const projects = loadProjects();
   const proj = projects.find(p => p.id === projectId);
-  if (!proj) return false;
   proj.collectionId = collectionId;
-  saveProjects(projects);
+  if (!mergeStateIntoOwner(projectId, collectionId) || !saveProjects(projects)) {
+    restore();
+    return false;
+  }
   return true;
 }
 
@@ -587,8 +598,8 @@ function detachProjectsFromCollections(projectIds) {
 
 function alertCollectionChangeAborted(projectId) {
   alert(
-    `プロジェクト「${projectId}」をコレクションから外せなかったため、処理を中断しました。\n` +
-    'コレクションの状態・設定をプロジェクトにコピーして保存できませんでした。このプロジェクト以降は元の所属のままです。'
+    `プロジェクト「${projectId}」のコレクションの所属を変更できなかったため、処理を中断しました。\n` +
+    'このプロジェクト以降は元の所属のままです。'
   );
 }
 
