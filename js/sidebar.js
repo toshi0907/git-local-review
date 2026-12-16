@@ -71,12 +71,14 @@ function renderProjectProgressBadge(el, progress) {
  * `undefined` instead means there's no saved diff text at all.
  */
 function getKnownProjectHunkFiles(projectId) {
-  if (projectId === app.currentProjectId && app.parsedDiff) return app.parsedDiff;
+  // Files excluded by the project's exclude rules don't count; filtering on
+  // read (not in the cache) keeps the cache valid across rule changes.
+  if (projectId === app.currentProjectId && app.parsedDiff) return filterExcludedFiles(app.parsedDiff, projectId);
   // saveFileContent()/deleteFileContent() drop the entry whenever the saved
   // text changes, so a cached entry can be trusted without re-reading (and
   // re-hashing) the whole saved diff text on every review click.
   const cached = projectProgressCache.get(projectId);
-  if (cached) return cached.files;
+  if (cached) return filterExcludedFiles(cached.files, projectId);
   return loadFileContent(projectId) == null ? undefined : null;
 }
 

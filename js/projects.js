@@ -21,6 +21,7 @@ async function activateProject(projectId) {
   // and the auto line comment rules.
   renderExtractKeywordList();
   renderAutoCommentRuleList();
+  renderExcludeFileRuleList();
 
   renderProjectList();
   // Clear the previous project's diff (and its checkboxes) immediately so
@@ -141,6 +142,7 @@ function removeProjectData(projectId) {
   deleteProjectKeywordCategories(projectId);
   deleteProjectExtractKeywords(projectId);
   deleteAutoCommentDataForProject(projectId);
+  deleteExcludeFileRulesForOwner(projectId);
   deleteFileContent(projectId);
   deleteFileHandleRecord(projectId);
   invalidateProjectProgressCache(projectId);
@@ -162,6 +164,7 @@ function refreshAfterProjectDeletion() {
     renderKeywordCategoryList();
     renderExtractKeywordList();
     renderAutoCommentRuleList();
+    renderExcludeFileRuleList();
   }
   refreshMemoUI();
   renderProjectList();
@@ -196,6 +199,7 @@ function createNewProject(fileName, parsed, rawText, fileHandle = null, encoding
   renderKeywordCategoryList();
   renderExtractKeywordList();
   renderAutoCommentRuleList();
+  renderExcludeFileRuleList();
 
   renderProjectList();
   renderDiff();
@@ -230,6 +234,7 @@ function updateExistingProject(projectId, parsed, rawText, fileHandle = null, en
   renderKeywordCategoryList();
   renderExtractKeywordList();
   renderAutoCommentRuleList();
+  renderExcludeFileRuleList();
 
   renderProjectList();
   renderDiff();
@@ -357,12 +362,20 @@ function copyStateToOwner(fromId, toId) {
 
 /**
  * Appends copies of a collection's own highlight categories, extraction
- * keywords and auto-comment rules to a project's own settings, each with a
+ * keywords, auto-comment rules and exclude-file rules to a project's own settings, each with a
  * fresh ID (so they never clash with the originals if the project rejoins).
  * The project's auto-comment log is rewritten to the new rule IDs, so lines
  * the copied rules already handled stay handled.
  */
 function copyCollectionSettingsToProject(collectionId, projectId) {
+  const excludeRules = loadProjectExcludeFileRules(collectionId);
+  if (excludeRules.length > 0) {
+    saveProjectExcludeFileRules(projectId, [
+      ...loadProjectExcludeFileRules(projectId),
+      ...excludeRules.map(r => ({ ...r, id: generateExcludeFileRuleId() })),
+    ]);
+  }
+
   const categories = loadProjectKeywordCategories(collectionId);
   if (categories.length > 0) {
     saveProjectKeywordCategories(projectId, [
@@ -413,6 +426,7 @@ function deleteCollectionData(collectionId) {
   deleteProjectKeywordCategories(collectionId);
   deleteProjectExtractKeywords(collectionId);
   deleteAutoCommentDataForProject(collectionId);
+  deleteExcludeFileRulesForOwner(collectionId);
   saveCollections(loadCollections().filter(c => c.id !== collectionId));
   collapsedCollectionIds.delete(collectionId);
 }
@@ -462,6 +476,7 @@ function refreshAfterCollectionChange() {
   renderKeywordCategoryList();
   renderExtractKeywordList();
   renderAutoCommentRuleList();
+  renderExcludeFileRuleList();
   renderProjectList();
   if (app.currentProjectId && app.parsedDiff) renderDiff();
 }

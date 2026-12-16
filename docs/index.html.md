@@ -155,6 +155,8 @@ test/                ← テスト用 .diff サンプルファイル
 | `js/keywords-ui.js` | **Keyword line extraction UI** | キーワード行抽出モーダル（issue #79）の行編集UI（キーワードテキスト・対象ファイル名（issue #92）・大文字小文字区別のON/OFF（issue #95、「Aa」チェックボックス）・全体/プロジェクトの適用範囲・削除ボタン）、抽出結果の描画（`renderExtractResults()`）、モーダルの開閉処理。データ層の関数群（`loadExtractKeywords()` 等）は「Keyword highlight」直後の「Keyword line extraction」セクションにあるが、UI部分はこのセクションにまとまっている。モーダル本体（`.extract-modal`）は幅 `90vw`（issue #90。他のモーダルの基準サイズである `.modal` の `width: 92%; max-width: 500px;` を上書き）で、抽出結果が横に長くなりがちな用途に合わせて広めに表示する |
 | `js/auto-comments.js` | **Auto line comments** | 自動行コメントのデータ層。ルール（キーワード＋コメント本文）の保存（全体/プロジェクト）、適用済みログ、ルールを現在の diff に適用する `applyAutoLineComments()`。詳細は [Auto line comments](#auto-line-comments) を参照 |
 | `js/auto-comments.js` | **Auto line comments UI** | トップバーの「🤖 自動コメント」ボタンで開くモーダル `#auto-comment-modal-overlay` のルール編集UI（有効/無効・キーワード・Aa・+のみ・対象ファイル名・適用範囲・削除・コメント本文）、「▶ 今すぐ適用」ボタン（`runAutoLineCommentsManually()`）、モーダルの開閉処理。行編集UIの見た目はキーワード行抽出のクラス（`.extract-keyword-*`）を流用する |
+| `js/exclude-files.js` | **Excluded files** | 除外ファイルのデータ層。ルール（`.gitignore` 形式のグロブ）の保存（全体/コレクション/プロジェクト）、グロブのコンパイル（`compileExcludeGlob()`）、プロジェクトに適用されるルールでの判定（`buildExcludeFileMatcher()` / `partitionExcludedFiles()` / `filterExcludedFiles()`）、表示中の diff のレビュー対象ファイル（`getReviewFiles()`）。詳細は [Excluded files](#excluded-files) を参照 |
+| `js/exclude-files.js` | **Excluded files UI** | トップバーの「🚫 除外ファイル」ボタンで開くモーダル `#exclude-file-modal-overlay` のルール編集UI（有効/無効・パターン・適用範囲・削除）と、表示中の diff で除外されるファイルのプレビュー、diff 上部の除外通知バー（`buildExcludedFilesNotice()`）、モーダルの開閉処理 |
 | `js/collection-auto-rules.js` | **Collection auto-add rules — data layer** | コレクション自動追加ルール（issue #132）の保存（`loadCollectionAutoRules()` 等）、ファイル名との照合（`matchCollectionAutoRules()`）、新規プロジェクトへの適用（`applyCollectionAutoRulesToProject()`）、既存プロジェクトへの一括適用（`applyCollectionAutoRulesToExistingProjects()`）。詳細は [Collections](#collectionsプロジェクトコレクション) を参照 |
 | `js/collection-auto-rules.js` | **Collection auto-add rules — settings modal UI** | 設定モーダルの「コレクション自動追加ルール」欄（ルール一覧の ↑↓✕、追加時の正規表現エラー表示、テスト入力欄のプレビュー、「既存のプロジェクトに適用…」ボタン） |
 | `js/init.js` | **Top bar tooltips** | トップバーのアイコン化されたボタン・チェックボックス（各要素の `data-tooltip`）の説明を、ホバー／キーボードフォーカス時に共有要素 `#topbar-tooltip` へ即時表示する `initTopbarTooltips()`。ツールチップは要素の下に表示し、画面端ではみ出さないよう左右位置をクランプする。メモボタンの未完了件数の内訳も `refreshMemoBadge()` がこのツールチップ文言に反映する |
@@ -248,6 +250,8 @@ const SK_HIDE_DONE_LINE_COMMENTS = 'gitLocalReview_hideDoneLineComments';
 const SK_AUTO_COMMENT_RULES = 'gitLocalReview_autoCommentRules';
 const SK_PROJECT_AUTO_COMMENT_RULES = 'gitLocalReview_projectAutoCommentRules';
 const SK_AUTO_COMMENT_APPLIED = 'gitLocalReview_autoCommentApplied';
+const SK_EXCLUDE_FILE_RULES = 'gitLocalReview_excludeFileRules';
+const SK_PROJECT_EXCLUDE_FILE_RULES = 'gitLocalReview_projectExcludeFileRules';
 const SK_COLLECTIONS     = 'gitLocalReview_collections';
 const SK_COLLECTION_INITIAL_STATE = 'gitLocalReview_collectionInitialState';
 const SK_COLLECTION_AUTO_RULES = 'gitLocalReview_collectionAutoRules';
@@ -271,6 +275,8 @@ const SK_DIFF_FONT       = 'gitLocalReview_diffFont';
 `SK_LINE_COMMENTS` は行コメントを `{ [projectId]: { [filePath]: { [hunkHash]: { [lineIdx]: LineComment[] } } } }` の形で保持します（`loadAllLineComments()` / `saveAllLineComments()`、不正値は `sanitizeLineCommentsData()` が除去）。`SK_COMMENT_FILTER` は「💬コメントあり」表示フィルタの ON/OFF を `'true' | 'false'` の文字列で保持し、`SK_REVIEW_FILTER` とは独立しています（`loadCommentFilter()` / `saveCommentFilter()`）。`SK_HIDE_DONE_LINE_COMMENTS`（issue #124、#138 で適用範囲をメモパネルの一覧まで拡大。キー名は既存設定を引き継ぐため据え置き）は設定モーダルの「対応済みのコメントを非表示にする（差分内・メモパネル）」／メモパネルの「✓ 対応済みを隠す」の ON/OFF を `'true' | 'false'` の文字列で保持します（`loadHideDoneLineComments()` / `saveHideDoneLineComments()`）。詳細は [Line comments](#line-comments) を参照してください。
 
 `SK_AUTO_COMMENT_RULES` / `SK_PROJECT_AUTO_COMMENT_RULES` は自動行コメントのルール（全体設定の配列 / `{ [projectId]: rule[] }`）、`SK_AUTO_COMMENT_APPLIED` は「どのルールをどの行に適用済みか」のログ（`{ [projectId]: { [filePath]: { [hunkHash]: { [lineIdx]: ruleId[] } } } }`）です。詳細は [Auto line comments](#auto-line-comments) を参照してください。
+
+`SK_EXCLUDE_FILE_RULES` / `SK_PROJECT_EXCLUDE_FILE_RULES` は除外ファイルのルール（全体設定の配列 / `{ [projectId または collectionId]: rule[] }`）です。詳細は [Excluded files](#excluded-files) を参照してください。
 
 `SK_COLLECTIONS` はプロジェクトコレクションの一覧 `{ id, name, createdAt }[]` です（`loadCollections()` / `saveCollections()`、不正値は `sanitizeCollections()` が除去）。所属はプロジェクト側の `collectionId` に保持します。`SK_COLLECTION_AUTO_RULES`（issue #132）はコレクション自動追加ルール `{ id, pattern }[]`（全体設定のみ、配列の順が照合順）です（`loadCollectionAutoRules()` / `saveCollectionAutoRules()`、不正な正規表現は `sanitizeCollectionAutoRules()` が除去）。詳細は [Collections](#collectionsプロジェクトコレクション) を参照してください。
 
@@ -302,6 +308,7 @@ const app = {
   textFilter: { query: '', caseSensitive: false, regex: false }, // テキストフィルタ。query が空でなければその文字列を含む行があるハンクのみ表示（他のフィルタと AND。保存しない）
   hideDoneLineComments: false, // true のとき diff 内のチェック済み行コメントと、メモパネル一覧の対応済みメモ・行コメントを非表示（SK_HIDE_DONE_LINE_COMMENTS に保存）
   hideAllLineComments: false,  // true のとき diff 内の行コメントを一時的にすべて非表示（保存しない。再読み込みで表示に戻る）
+  showExcludedFiles: false,    // true のとき除外ファイルも diff に表示する（進捗には含めない。保存しない）
   focusedHunkIndex: -1,      // キーボードフォーカス中のハンクインデックス
   hunkCards: [],             // 現在レンダリング中のハンクカード要素（文書順）。renderDiff() が構築し、removeHunkCardInPlace() が同期。getHunkCards() が返す
 };
@@ -521,7 +528,11 @@ renderDiff()
   │
   ├─ app.parsedDiff が null → 空状態表示して終了
   │
-  ├─ for each file:
+  ├─ partitionExcludedFiles() で除外ファイルを分離。除外ファイルがあれば除外通知バーを先頭に挿入
+  │   （以降の進捗・ファイル一覧・フィルタ判定はレビュー対象ファイルのみ）
+  │
+  ├─ for each file（app.parsedDiff の順。除外ファイルは app.showExcludedFiles のときのみ、
+  │   .file-section-excluded・「除外中」ラベル付きで描画し、進捗には加算しない）:
   │     ├─ フィルタ（isReviewFilterActive(filter)、app.commentFilter、またはテキストフィルタ）が有効かつ、条件に合うハンクが1つも無い → ファイルごとスキップ
   │     │  （表示フィルタのチェックボックス「未レビュー/承認/要修正/保留」で選ばれたステータスのみ表示。
   │     │   「💬コメントあり」が ON なら、さらに行コメントのあるハンクに限定（AND）。
@@ -654,6 +665,23 @@ Rule: { id, keyword, comment, fileFilter, caseSensitive, addedOnly, enabled }
 - **実行タイミング:** `createNewProject()` / `updateExistingProject()`（diff ファイルの新規読み込み・同名プロジェクトの更新・再読み込みボタンのすべてがここを通る）が `renderDiff()` の前に `applyAutoLineComments()` を呼びます。プロジェクト切り替え（保存済み diff の復元）では実行しません。手動実行はモーダルの「▶ 今すぐ適用」（`runAutoLineCommentsManually()`。追加件数をモーダル内に表示し、追加があれば `renderDiff()`）です。
 - **重複防止:** 一致した (ルール, filePath, hunk.hash, lineIdx) ごとに次のいずれかに当てはまれば追加しません。(1) 適用済みログにそのルールIDがある、(2) その行に同じルールのコメント（`autoRuleId` 一致）がある、(3) その行に同じ本文のコメントがある。一致した行は（スキップした場合も含め）適用済みログに記録するため、ユーザーが削除した自動コメントが再追加されることはありません。ログのキーにハンクハッシュを含むため、内容が変わったハンクは新しいハンクとして再度評価されます。ルールのコメント本文を後から変更しても、適用済みの行には再追加されません。コメントの保存に失敗した場合は適用済みログも保存しないため、次回の実行で再度追加されます。
 - **ライフサイクル:** ルール削除時、追加済みのコメントは残ります。プロジェクト削除時は `deleteAutoCommentDataForProject()` がプロジェクト固有のルールと適用済みログを削除します。ルールと適用済みログはエクスポート/インポートの対象です。
+- **除外ファイル:** [Excluded files](#excluded-files) で除外されたファイルには適用しません（`getReviewFiles()` を走査）。
+
+### Excluded files
+
+パターンに一致したファイルをレビュー対象から外す機能です。
+
+```
+Rule: { id, pattern, enabled }
+保存先: SK_EXCLUDE_FILE_RULES = Rule[]（全体）/ SK_PROJECT_EXCLUDE_FILE_RULES[projectId | collectionId] = Rule[]
+```
+
+- **パターン:** `.gitignore` 形式のサブセットを `compileExcludeGlob()` が正規表現（大文字小文字を区別しない）に変換します。`*`（`/` 以外の任意文字列）、`?`、`[abc]` / `[!abc]`、`**`（`**/`・末尾の `/**`）に対応。`/` を含まない（末尾以外）パターンは任意の階層のファイル名に一致し、含むパターンはパス先頭から一致（先頭の `/` は無視）。末尾の `/` はそのディレクトリ以下すべて。先頭の `!` は否定（それより前のルールで除外されたファイルを対象に戻す）。
+- **評価順:** `loadEffectiveExcludeFileRules(projectId)` が「全体 → プロジェクトのコレクション → プロジェクト自身」の順に有効なルールを並べ、`buildExcludeFileMatcher()` は最後に一致したルールで判定します（除外ルールが1件も無ければ null を返し、フィルタ処理自体をスキップ）。アクティブプロジェクトに依存しないため、サイドバーの他プロジェクトのバッジにも使えます。
+- **適用箇所:** `renderDiff()`（描画・進捗・ファイル一覧）、`refreshProgress()`、サイドバーのバッジ（`getKnownProjectHunkFiles()` が読み出し時に除外。キャッシュは全ファイルのまま保持するため、ルール変更時にキャッシュ無効化は不要）、キーワード件数・キーワード行抽出（`countKeywordMatches()` / `extractKeywordMatches()`）、自動行コメント（`applyAutoLineComments()`）。これらは `app.parsedDiff` の代わりに `getReviewFiles()` / `filterExcludedFiles()` を使います。`app.parsedDiff` 自体は全ファイルを保持し、行コメント一覧（除外ファイルのコメントも一覧に残る）や `findParsedHunk()` はそのまま全ファイルを対象にします。除外ファイルのコメントへ一覧からジャンプしようとした場合は、`jumpToLineComment()` が「除外ファイルを表示」で表示できる旨を案内します。
+- **一時表示:** diff 上部の通知バー（`.excluded-files-notice`）の「除外ファイルを表示」で `app.showExcludedFiles` を切り替えます（保存しない）。
+- **UI:** モーダルのパターン入力は 250ms のデバウンス後に `refreshAfterExcludeRulesChange()`（`renderDiff()`・サイドバー再描画・プレビュー更新）を呼びます。新規ルールはプロジェクト選択中ならプロジェクト範囲、未選択なら全体に追加します。範囲の移動は `moveExcludeFileRuleScope()`（ID を維持）。
+- **ライフサイクル:** レビュー状態・コメントは削除しないため、ルールを外すと元に戻ります。プロジェクト／コレクション削除時は `deleteExcludeFileRulesForOwner()` が固有のルールを削除し、コレクションから外したプロジェクトには `copyCollectionSettingsToProject()` がコレクション範囲のルールを新しい ID でコピーします。ルールはエクスポート/インポートの対象です。
 
 ---
 
@@ -683,7 +711,7 @@ MemoItem: { id: string, text: string, done: boolean, createdAt: number, updatedA
 
 ```json
 {
-  "schemaVersion": 9,
+  "schemaVersion": 10,
   "exportedAt": "2026-08-12T00:00:00.000Z",
   "projects": [...],
   "collections": [
@@ -723,6 +751,12 @@ MemoItem: { id: string, text: string, done: boolean, createdAt: number, updatedA
   },
   "autoCommentApplied": {
     "projectId": { "filePath": { "hunkHash": { "3": ["acr_..."] } } }
+  },
+  "excludeFileRules": [
+    { "id": "exf_...", "pattern": "*.lock", "enabled": true }
+  ],
+  "projectExcludeFileRules": {
+    "projectId": [ { "id": "exf_...", "pattern": "dist/", "enabled": true } ]
   }
 }
 ```
@@ -742,6 +776,8 @@ MemoItem: { id: string, text: string, done: boolean, createdAt: number, updatedA
 `collections`（`schemaVersion: 8`）はプロジェクトコレクションの一覧で、各プロジェクトには所属先の `collectionId` が付きます（`sanitizeImportedProjects()` が引き継ぎ）。コレクションの共有状態とコレクション範囲の設定は、`reviews` や `projectKeywordCategories` などの既存のマップにコレクションIDのキーで含まれるため、追加のキーはありません。有効なプロジェクトが1件以上あるインポートでは、`collections` を同じ `id` で上書きマージし、`collectionId` を持たないプロジェクトはローカルでの所属を引き継ぎ、最後に `reconcileCollections()` で整合性を保ちます（[Collections](#collectionsプロジェクトコレクション) 参照）。
 
 `collectionAutoRules`（`schemaVersion: 9`、issue #132）はコレクション自動追加ルールです。`mergeImportedCollectionAutoRules()` が同じ `id` を上書きしてマージし（プロジェクトの有無にかかわらず実行）、設定モーダルの一覧を再描画します。
+
+`excludeFileRules` / `projectExcludeFileRules`（`schemaVersion: 10`）は除外ファイルのルールです。`mergeImportedExcludeFileRules()` が `autoCommentRules` と同じ方針（同じ `id` を上書き）でマージし（プロジェクトの有無にかかわらず実行）、モーダルの一覧を再描画します。
 
 `mergeImportedData()` 自体はプロジェクト件数に依存せず `keywordCategories`/`projectKeywordCategories` を先にマージしますが、これが実際に効くのは `loadSettingsFromFolderOnStartup()` や `checkSettingsFileExternalChange()`（設定フォルダからの自動読み込み・外部変更検知）のように `mergeImportedData()` を直接呼ぶ経路のみです。手動インポートの `importAppData(file)` は、インポート対象のプロジェクトが0件の場合はキーワードカテゴリの有無に関わらず「インポート可能なプロジェクトが見つかりませんでした」で早期returnし `mergeImportedData()` 自体を呼ばないため、プロジェクトを1件も含まないJSONファイルをUIから手動インポートしてキーワードカテゴリだけ復元する、という使い方はできません。
 
@@ -890,6 +926,7 @@ init()
 │  app.reviewFilter                                   │
 │  app.commentFilter                                  │
 │  app.hideDoneLineComments / app.hideAllLineComments │
+│  app.showExcludedFiles                              │
 │  app.focusedHunkIndex                               │
 │  app.hunkCards (DOM 参照キャッシュ)                   │
 │  app.fileProgressEls (DOM 参照キャッシュ)             │
@@ -928,6 +965,10 @@ init()
 │                        （プロジェクトID → 配列）      │
 │  gitLocalReview_autoCommentApplied 自動行コメントの   │
 │                                適用済みログ             │
+│  gitLocalReview_excludeFileRules 除外ファイルのルール │
+│                                （全体設定）             │
+│  gitLocalReview_projectExcludeFileRules 同上          │
+│                  （プロジェクト/コレクションID → 配列）│
 │  gitLocalReview_collections   プロジェクトコレクション │
 │  gitLocalReview_collectionInitialState コレクションの │
 │                                初期状態（開く/閉じる）  │

@@ -587,7 +587,9 @@ function openLineCommentComposerForFocusedHunk() {
 function jumpToLineComment(filePath, hash, commentId) {
   const card = getHunkCards().find(c => c.dataset.filePath === filePath && c.dataset.hunkHash === hash);
   if (!card) {
-    alert('このコメントのハンクは現在の表示フィルターで非表示になっています。');
+    alert(isCurrentFileExcluded(filePath) && !app.showExcludedFiles
+      ? 'このコメントのファイルは除外ファイルのルールでレビュー対象から外れています。差分上部の「除外ファイルを表示」で表示できます。'
+      : 'このコメントのハンクは現在の表示フィルターで非表示になっています。');
     return;
   }
   if (!WIDE_LAYOUT_MEDIA_QUERY.matches && isMemoPanelOpen()) closeMemoPanel();

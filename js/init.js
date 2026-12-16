@@ -238,6 +238,7 @@ function initTextFilter() {
       renderKeywordCategoryList();
       renderExtractKeywordList();
       renderAutoCommentRuleList();
+      renderExcludeFileRuleList();
       await restoreProjectDiff(proj);
     }
   } else {
