@@ -434,6 +434,7 @@
         <li><code>src/generated/*.ts</code> — <code>/</code> を含むパターンはパスの先頭から一致（<code>*</code> は <code>/</code> をまたがない）</li>
         <li><code>**/*.min.js</code> — <code>**</code> は複数階層に一致</li>
         <li><code>!keep.lock</code> — 先頭の <code>!</code> は、それより前のルールで除外したファイルを対象に戻す（全体 → コレクション → プロジェクトの順に評価）</li>
+        <li><code>pages/\[id\].tsx</code> — <code>\</code> の直後の文字は特別な意味を持たない文字として扱う</li>
       </ul>
       <div class="extract-keywords-row-header">
         <label>ルール（大文字小文字は区別しません）</label>

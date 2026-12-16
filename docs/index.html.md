@@ -676,11 +676,11 @@ Rule: { id, pattern, enabled }
 保存先: SK_EXCLUDE_FILE_RULES = Rule[]（全体）/ SK_PROJECT_EXCLUDE_FILE_RULES[projectId | collectionId] = Rule[]
 ```
 
-- **パターン:** `.gitignore` 形式のサブセットを `compileExcludeGlob()` が正規表現（大文字小文字を区別しない）に変換します。`*`（`/` 以外の任意文字列）、`?`、`[abc]` / `[!abc]`、`**`（`**/`・末尾の `/**`）に対応。`/` を含まない（末尾以外）パターンは任意の階層のファイル名に一致し、含むパターンはパス先頭から一致（先頭の `/` は無視）。末尾の `/` はそのディレクトリ以下すべて。先頭の `!` は否定（それより前のルールで除外されたファイルを対象に戻す）。
+- **パターン:** `.gitignore` 形式のサブセットを `compileExcludeGlob()` が正規表現（大文字小文字を区別しない）に変換します。`*`（`/` 以外の任意文字列）、`?`、`[abc]` / `[!abc]`、`**`（`**/`・末尾の `/**`）、`\x`（文字 x そのもの。例: `pages/\[id\].tsx`）に対応。`/` を含まない（末尾以外）パターンは任意の階層のファイル名に一致し、含むパターンはパス先頭から一致（先頭の `/` は無視）。末尾の `/` はそのディレクトリ以下すべて。先頭の `!` は否定（それより前のルールで除外されたファイルを対象に戻す）。
 - **評価順:** `loadEffectiveExcludeFileRules(projectId)` が「全体 → プロジェクトのコレクション → プロジェクト自身」の順に有効なルールを並べ、`buildExcludeFileMatcher()` は最後に一致したルールで判定します（除外ルールが1件も無ければ null を返し、フィルタ処理自体をスキップ）。アクティブプロジェクトに依存しないため、サイドバーの他プロジェクトのバッジにも使えます。
 - **適用箇所:** `renderDiff()`（描画・進捗・ファイル一覧）、`refreshProgress()`、サイドバーのバッジ（`getKnownProjectHunkFiles()` が読み出し時に除外。キャッシュは全ファイルのまま保持するため、ルール変更時にキャッシュ無効化は不要）、キーワード件数・キーワード行抽出（`countKeywordMatches()` / `extractKeywordMatches()`）、自動行コメント（`applyAutoLineComments()`）。これらは `app.parsedDiff` の代わりに `getReviewFiles()` / `filterExcludedFiles()` を使います。`app.parsedDiff` 自体は全ファイルを保持し、行コメント一覧（除外ファイルのコメントも一覧に残る）や `findParsedHunk()` はそのまま全ファイルを対象にします。除外ファイルのコメントへ一覧からジャンプしようとした場合は、`jumpToLineComment()` が「除外ファイルを表示」で表示できる旨を案内します。
 - **一時表示:** diff 上部の通知バー（`.excluded-files-notice`）の「除外ファイルを表示」で `app.showExcludedFiles` を切り替えます（保存しない）。
-- **UI:** モーダルのパターン入力は 250ms のデバウンス後に `refreshAfterExcludeRulesChange()`（`renderDiff()`・サイドバー再描画・プレビュー更新）を呼びます。新規ルールはプロジェクト選択中ならプロジェクト範囲、未選択なら全体に追加します。範囲の移動は `moveExcludeFileRuleScope()`（ID を維持）。
+- **UI:** モーダルのパターン入力は 250ms のデバウンス後に `refreshAfterExcludeRulesChange()`（`applyAutoLineComments()`・`renderDiff()`・サイドバー再描画・プレビュー更新）を呼びます。除外が解除されたファイルには、このとき自動行コメントが適用されます。新規ルールはプロジェクト選択中ならプロジェクト範囲、未選択なら全体に追加します。各行は描画時の `rule.scope` を更新・移動・削除関数に渡します（インポートのマージで同じ ID が複数のストアに入り得るため、ID からの範囲検索はしない）。範囲の移動は `moveExcludeFileRuleScope()` で、移動先では新しい ID を振ります。
 - **ライフサイクル:** レビュー状態・コメントは削除しないため、ルールを外すと元に戻ります。プロジェクト／コレクション削除時は `deleteExcludeFileRulesForOwner()` が固有のルールを削除し、コレクションから外したプロジェクトには `copyCollectionSettingsToProject()` がコレクション範囲のルールを新しい ID でコピーします。ルールはエクスポート/インポートの対象です。
 
 ---

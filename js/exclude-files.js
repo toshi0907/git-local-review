@@ -13,7 +13,8 @@
 //
 // Pattern syntax (a subset of .gitignore):
 // - `*` matches any run of characters except `/`, `?` one such character,
-//   `[abc]` / `[a-z]` / `[!abc]` a character class.
+//   `[abc]` / `[a-z]` / `[!abc]` a character class, and `\x` the literal
+//   character x (e.g. `pages/\[id\].tsx`, `\!important.txt`).
 // - `**` matches across directories (`**/x`, `a/**`, `a/**/b`).
 // - A pattern with no `/` (other than a trailing one) matches the file name at
 //   any depth (`*.lock` ≡ `**/*.lock`); otherwise it is anchored to the start
@@ -138,7 +139,6 @@ function compileExcludeGlob(pattern) {
     negate = true;
     p = p.slice(1).trim();
   }
-  p = p.replace(/\\/g, '/');
   const dirOnly = p.endsWith('/');
   p = p.replace(/\/+$/, '');
   const anchored = p.includes('/');
@@ -148,7 +148,13 @@ function compileExcludeGlob(pattern) {
   let src = '';
   for (let i = 0; i < p.length; i++) {
     const ch = p[i];
-    if (ch === '*') {
+    if (ch === '\\') {
+      // Escaped literal ("\[" etc.); a trailing lone backslash is dropped.
+      if (i + 1 < p.length) {
+        i++;
+        src += p[i].replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+      }
+    } else if (ch === '*') {
       if (p[i + 1] === '*') {
         const atSegmentStart = i === 0 || p[i - 1] === '/';
         let j = i + 2;
@@ -278,6 +284,9 @@ function scheduleExcludeRulesRefresh() {
 
 function refreshAfterExcludeRulesChange() {
   if (app.parsedDiff) {
+    // A file that just stopped being excluded gets the auto comments it
+    // missed while excluded (lines already handled are skipped as usual).
+    if (applyAutoLineComments() > 0) refreshMemoBadge();
     renderDiff();
     refreshActiveProjectProgressBadges();
   }
@@ -286,64 +295,56 @@ function refreshAfterExcludeRulesChange() {
   renderExcludePreview();
 }
 
-/** Which store (global, the active project's collection's, or its own) a rule id currently lives in, or null if none. */
-function findExcludeFileRuleScope(id) {
-  if (loadGlobalExcludeFileRules().some(r => r.id === id)) return 'global';
-  for (const scope of OWNED_SETTING_SCOPES) {
-    const ownerId = scopeOwnerId(scope);
-    if (ownerId && loadProjectExcludeFileRules(ownerId).some(r => r.id === id)) return scope;
-  }
-  return null;
+/**
+ * The rules of one scope's store (global, the active project's collection's,
+ * or its own). Rows pass the scope they were rendered from, rather than
+ * looking the id up, because an import/settings-folder merge can leave the
+ * same id in two stores.
+ */
+function loadExcludeFileRulesOfScope(scope) {
+  return scope === 'global' ? loadGlobalExcludeFileRules() : loadProjectExcludeFileRules(scopeOwnerId(scope));
+}
+
+function saveExcludeFileRulesOfScope(scope, rules) {
+  if (scope === 'global') saveGlobalExcludeFileRules(rules);
+  else saveProjectExcludeFileRules(scopeOwnerId(scope), rules);
 }
 
 /** Updates a single rule's fields in place without rebuilding the row list, so the input being edited keeps focus. */
-function updateExcludeFileRule(id, patch) {
-  const scope = findExcludeFileRuleScope(id);
-  if (!scope) return;
-  const ownerId = scopeOwnerId(scope);
-  const rules = scope === 'global' ? loadGlobalExcludeFileRules() : loadProjectExcludeFileRules(ownerId);
+function updateExcludeFileRule(id, scope, patch) {
+  if (scope !== 'global' && !scopeOwnerId(scope)) return;
+  const rules = loadExcludeFileRulesOfScope(scope);
   const rule = rules.find(r => r.id === id);
   if (!rule) return;
   Object.assign(rule, patch);
-  if (scope === 'global') saveGlobalExcludeFileRules(rules);
-  else saveProjectExcludeFileRules(ownerId, rules);
+  saveExcludeFileRulesOfScope(scope, rules);
   scheduleSettingsAutoSave();
   scheduleExcludeRulesRefresh();
 }
 
-/** Moves a rule between the global, collection and project stores, keeping its id. */
-function moveExcludeFileRuleScope(id, newScope) {
-  const fromScope = findExcludeFileRuleScope(id);
-  if (!fromScope || fromScope === newScope) return;
-  if (newScope !== 'global' && !scopeOwnerId(newScope)) return;
-
-  const fromOwnerId = scopeOwnerId(fromScope);
-  const fromRules = fromScope === 'global' ? loadGlobalExcludeFileRules() : loadProjectExcludeFileRules(fromOwnerId);
+/**
+ * Moves a rule between the global, collection and project stores. It gets a
+ * fresh id in its new store, so the same id never ends up in two stores.
+ */
+function moveExcludeFileRuleScope(id, fromScope, newScope) {
+  if (fromScope === newScope) return;
+  for (const scope of [fromScope, newScope]) {
+    if (scope !== 'global' && !scopeOwnerId(scope)) return;
+  }
+  const fromRules = loadExcludeFileRulesOfScope(fromScope);
   const idx = fromRules.findIndex(r => r.id === id);
   if (idx === -1) return;
   const [rule] = fromRules.splice(idx, 1);
-  if (fromScope === 'global') saveGlobalExcludeFileRules(fromRules);
-  else saveProjectExcludeFileRules(fromOwnerId, fromRules);
-
-  if (newScope === 'global') {
-    saveGlobalExcludeFileRules([...loadGlobalExcludeFileRules(), rule]);
-  } else {
-    const toOwnerId = scopeOwnerId(newScope);
-    saveProjectExcludeFileRules(toOwnerId, [...loadProjectExcludeFileRules(toOwnerId), rule]);
-  }
+  saveExcludeFileRulesOfScope(fromScope, fromRules);
+  saveExcludeFileRulesOfScope(newScope, [...loadExcludeFileRulesOfScope(newScope), { ...rule, id: generateExcludeFileRuleId() }]);
   scheduleSettingsAutoSave();
   renderExcludeFileRuleList();
   refreshAfterExcludeRulesChange();
 }
 
-function deleteExcludeFileRule(id) {
-  const scope = findExcludeFileRuleScope(id);
-  if (scope === 'global') {
-    saveGlobalExcludeFileRules(loadGlobalExcludeFileRules().filter(r => r.id !== id));
-  } else if (scope) {
-    const ownerId = scopeOwnerId(scope);
-    saveProjectExcludeFileRules(ownerId, loadProjectExcludeFileRules(ownerId).filter(r => r.id !== id));
-  }
+function deleteExcludeFileRule(id, scope) {
+  if (scope !== 'global' && !scopeOwnerId(scope)) return;
+  saveExcludeFileRulesOfScope(scope, loadExcludeFileRulesOfScope(scope).filter(r => r.id !== id));
   scheduleSettingsAutoSave();
   renderExcludeFileRuleList();
   refreshAfterExcludeRulesChange();
@@ -375,7 +376,7 @@ function buildExcludeFileRuleRow(rule) {
   enableToggle.title = 'このルールを有効にする';
   enableToggle.setAttribute('aria-label', 'このルールを有効にする');
   enableToggle.addEventListener('change', () => {
-    updateExcludeFileRule(rule.id, { enabled: enableToggle.checked });
+    updateExcludeFileRule(rule.id, rule.scope, { enabled: enableToggle.checked });
     row.classList.toggle('extract-keyword-row-disabled', !enableToggle.checked);
   });
 
@@ -388,7 +389,7 @@ function buildExcludeFileRuleRow(rule) {
   patternInput.setAttribute('aria-label', '除外するファイルのパターン');
   patternInput.spellcheck = false;
   patternInput.autocomplete = 'off';
-  patternInput.addEventListener('input', () => updateExcludeFileRule(rule.id, { pattern: patternInput.value }));
+  patternInput.addEventListener('input', () => updateExcludeFileRule(rule.id, rule.scope, { pattern: patternInput.value }));
 
   const scopeSelect = document.createElement('select');
   scopeSelect.className = 'extract-keyword-scope-select';
@@ -396,7 +397,7 @@ function buildExcludeFileRuleRow(rule) {
   scopeSelect.title = '全体設定にするか、現在のコレクション・プロジェクトだけの設定にするかを選べます';
   appendSettingScopeOptions(scopeSelect);
   scopeSelect.value = rule.scope;
-  scopeSelect.addEventListener('change', () => moveExcludeFileRuleScope(rule.id, scopeSelect.value));
+  scopeSelect.addEventListener('change', () => moveExcludeFileRuleScope(rule.id, rule.scope, scopeSelect.value));
 
   const removeBtn = document.createElement('button');
   removeBtn.type = 'button';
@@ -404,7 +405,7 @@ function buildExcludeFileRuleRow(rule) {
   removeBtn.title = 'このルールを削除';
   removeBtn.setAttribute('aria-label', 'ルールを削除');
   removeBtn.textContent = '×';
-  removeBtn.addEventListener('click', () => deleteExcludeFileRule(rule.id));
+  removeBtn.addEventListener('click', () => deleteExcludeFileRule(rule.id, rule.scope));
 
   row.appendChild(enableToggle);
   row.appendChild(patternInput);
