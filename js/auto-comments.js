@@ -89,12 +89,15 @@ function loadAllProjectAutoCommentRules() {
   }
 }
 
+/** @returns {boolean} whether the save succeeded */
 function saveAllProjectAutoCommentRules(byProjectId) {
   try {
     localStorage.setItem(SK_PROJECT_AUTO_COMMENT_RULES, JSON.stringify(byProjectId));
+    return true;
   } catch (e) {
     console.error('Failed to save project auto comment rules to localStorage:', e);
     alert('自動行コメントのルールの保存に失敗しました。ストレージの容量が不足している可能性があります。');
+    return false;
   }
 }
 
@@ -103,11 +106,12 @@ function loadProjectAutoCommentRules(projectId) {
   return loadAllProjectAutoCommentRules()[projectId] || [];
 }
 
+/** @returns {boolean} whether the save succeeded */
 function saveProjectAutoCommentRules(projectId, rules) {
-  if (!projectId) return;
+  if (!projectId) return false;
   const all = loadAllProjectAutoCommentRules();
   all[projectId] = rules;
-  saveAllProjectAutoCommentRules(all);
+  return saveAllProjectAutoCommentRules(all);
 }
 
 /** Merged, scope-tagged view (global + the active project's collection's + its own rules), like loadExtractKeywords(). */
@@ -163,12 +167,15 @@ function loadAllAutoCommentApplied() {
   }
 }
 
+/** @returns {boolean} whether the save succeeded */
 function saveAllAutoCommentApplied(applied) {
   try {
     localStorage.setItem(SK_AUTO_COMMENT_APPLIED, JSON.stringify(applied));
+    return true;
   } catch (e) {
     console.error('Failed to save auto comment log to localStorage:', e);
     alert('自動行コメントの適用履歴の保存に失敗しました。ストレージの容量が不足している可能性があります。\n削除した自動コメントが再び追加されることがあります。');
+    return false;
   }
 }
 

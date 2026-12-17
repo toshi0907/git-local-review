@@ -104,7 +104,8 @@ function findOrCreateCollectionByName(name) {
 
 /**
  * Puts a project that isn't in a collection yet into the one its file name
- * maps to. Returns the collection name, or null when nothing was done.
+ * maps to. Returns the collection name, null when nothing was to be done,
+ * or false when it couldn't join (a save failed; nothing was changed).
  * Callers re-render (refreshAfterCollectionChange() or their own renders).
  */
 function applyCollectionAutoRulesToProject(projectId, rules = loadCollectionAutoRules()) {
@@ -113,7 +114,7 @@ function applyCollectionAutoRulesToProject(projectId, rules = loadCollectionAuto
   if (!proj) return null;
   const match = matchCollectionAutoRules(proj.fileName, rules);
   if (!match) return null;
-  attachProjectToCollection(projectId, findOrCreateCollectionByName(match.name));
+  if (!attachProjectToCollection(projectId, findOrCreateCollectionByName(match.name))) return false;
   return match.name;
 }
 
@@ -141,9 +142,21 @@ function applyCollectionAutoRulesToExistingProjects() {
     'レビュー状態・行コメント・メモはコレクションに統合されます（同じハンクのレビュー状態はコレクション側を優先）。\n\n' +
     lines.join('\n') + '\n\nよろしいですか？'
   )) return;
-  for (const t of targets) applyCollectionAutoRulesToProject(t.project.id, rules);
+  // Stop at the first project that couldn't join (like the other bulk collection actions).
+  // A project another tab put into a collection meanwhile is skipped (null).
+  let added = 0;
+  let failedAt = -1;
+  for (const [i, t] of targets.entries()) {
+    const result = applyCollectionAutoRulesToProject(t.project.id, rules);
+    if (result === false) {
+      failedAt = i;
+      break;
+    }
+    if (result) added++;
+  }
   refreshAfterCollectionChange();
-  alert(`${targets.length} 件のプロジェクトをコレクションに追加しました。`);
+  alert(`${added} 件のプロジェクトをコレクションに追加しました。` +
+    (failedAt >= 0 ? `\n保存に失敗したため、残りの ${targets.length - failedAt} 件は追加せずに中断しました。` : ''));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

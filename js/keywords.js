@@ -161,12 +161,15 @@ function loadAllProjectKeywordCategories() {
   }
 }
 
+/** @returns {boolean} whether the save succeeded */
 function saveAllProjectKeywordCategories(byProjectId) {
   try {
     localStorage.setItem(SK_PROJECT_KEYWORDS, JSON.stringify(byProjectId));
+    return true;
   } catch (e) {
     console.error('Failed to save project keywords to localStorage:', e);
     alert('キーワードの保存に失敗しました。ストレージの容量が不足している可能性があります。');
+    return false;
   }
 }
 
@@ -176,11 +179,12 @@ function loadProjectKeywordCategories(projectId) {
   return loadAllProjectKeywordCategories()[projectId] || [];
 }
 
+/** @returns {boolean} whether the save succeeded */
 function saveProjectKeywordCategories(projectId, categories) {
-  if (!projectId) return;
+  if (!projectId) return false;
   const all = loadAllProjectKeywordCategories();
   all[projectId] = categories;
-  saveAllProjectKeywordCategories(all);
+  return saveAllProjectKeywordCategories(all);
 }
 
 /** Drops a deleted project's own keyword categories; its global categories are untouched. */
@@ -512,12 +516,15 @@ function loadAllProjectExtractKeywords() {
   }
 }
 
+/** @returns {boolean} whether the save succeeded */
 function saveAllProjectExtractKeywords(byProjectId) {
   try {
     localStorage.setItem(SK_PROJECT_EXTRACT_KEYWORDS, JSON.stringify(byProjectId));
+    return true;
   } catch (e) {
     console.error('Failed to save project extract keywords to localStorage:', e);
     alert('キーワードの保存に失敗しました。ストレージの容量が不足している可能性があります。');
+    return false;
   }
 }
 
@@ -527,11 +534,12 @@ function loadProjectExtractKeywords(projectId) {
   return loadAllProjectExtractKeywords()[projectId] || [];
 }
 
+/** @returns {boolean} whether the save succeeded */
 function saveProjectExtractKeywords(projectId, keywords) {
-  if (!projectId) return;
+  if (!projectId) return false;
   const all = loadAllProjectExtractKeywords();
   all[projectId] = keywords;
-  saveAllProjectExtractKeywords(all);
+  return saveAllProjectExtractKeywords(all);
 }
 
 /** Drops a deleted project's own extraction keywords; its global keywords are untouched. */
